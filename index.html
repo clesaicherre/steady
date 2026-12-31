@@ -764,7 +764,7 @@ Return ONLY valid JSON with this exact shape:
       try {
         let parsed = null;
         if (aiProvider === 'gemini') {
-          const model = (modelName || '').trim() || 'gemini-2.5-flash';
+          const model = (modelName || '').trim() || 'gemini-3.8-flash';
           const base64 = ui.scanPhotoUrl.split(',')[1];
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
           const res = await fetch(url, {
@@ -1905,7 +1905,7 @@ Return ONLY valid JSON with this exact shape:
     function renderSettings() {
       const g = state.goals;
       const s = state.settings;
-      const defModel = s.aiProvider === 'gemini' ? 'gemini-2.5-flash' : s.aiProvider === 'openai' ? 'gpt-4o-mini' : '';
+      const defModel = s.aiProvider === 'gemini' ? 'gemini-3.8-flash' : s.aiProvider === 'openai' ? 'gpt-4o-mini' : '';
       return `
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <!-- Nutrition Goals -->
@@ -1987,8 +1987,10 @@ Return ONLY valid JSON with this exact shape:
             </label>
             <div class="flex flex-wrap items-center gap-2">
               <button type="submit" class="px-4 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">Save AI Settings</button>
+              <button id="testAiBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium tint-primary hover:opacity-90 cursor-pointer">Test Key</button>
               <button id="toggleKeyVisBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium tint-muted cursor-pointer">Show Key</button>
             </div>
+            <div id="aiTestResult" class="hidden text-xs p-2.5 rounded-xl border"></div>
           </form>
 
           <!-- Data Management -->
@@ -2542,6 +2544,70 @@ Return ONLY valid JSON with this exact shape:
           const inp = root.querySelector('#apiKeyInput');
           if (inp.type === 'password') { inp.type = 'text'; e.target.textContent = 'Hide Key'; }
           else { inp.type = 'password'; e.target.textContent = 'Show Key'; }
+        });
+
+        root.querySelector('#testAiBtn')?.addEventListener('click', async () => {
+          const btn = root.querySelector('#testAiBtn');
+          const box = root.querySelector('#aiTestResult');
+          const provider = root.querySelector('#aiProviderSel')?.value || 'none';
+          const apiKey = (root.querySelector('#apiKeyInput')?.value || '').trim();
+          const modelOverride = (root.querySelector('#aiSettingsForm input[name="modelName"]')?.value || '').trim();
+
+          const showResult = (ok, msg) => {
+            box.className = `text-xs p-2.5 rounded-xl border ${ok ? 'tint-success border-[var(--success)]' : 'tint-error border-[var(--error)]'}`;
+            box.textContent = msg;
+            box.classList.remove('hidden');
+          };
+
+          if (provider === 'none') { showResult(false, 'Pick Google Gemini Vision or OpenAI Vision first.'); return; }
+          if (!apiKey) { showResult(false, 'Paste your API key above first.'); return; }
+
+          btn.disabled = true;
+          btn.textContent = 'Testing...';
+          const t0 = Date.now();
+          try {
+            if (provider === 'gemini') {
+              const model = modelOverride || 'gemini-3.8-flash';
+              const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+              const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: 'Reply with the single word OK.' }] }],
+                  generationConfig: { maxOutputTokens: 16, temperature: 0 }
+                })
+              });
+              if (!res.ok) {
+                const txt = await res.text().catch(() => '');
+                let hint = '';
+                if (res.status === 400) hint = ' Check that the full key was pasted without extra spaces.';
+                else if (res.status === 401 || res.status === 403) hint = ' New keys take ~1 minute to activate — wait a moment and try again, or verify the key in Google AI Studio.';
+                else if (res.status === 404) hint = ` Model "${model}" was not found — clear the Model field to use the default.`;
+                else if (res.status === 429) hint = ' Free-tier rate limit reached — wait a minute and retry.';
+                throw new Error(`HTTP ${res.status}.${hint} ${txt.slice(0, 120)}`);
+              }
+              const ms = Date.now() - t0;
+              showResult(true, `Connected! Gemini (${model}) replied in ${ms}ms. Tap "Save AI Settings" if you haven't yet.`);
+            } else {
+              const model = modelOverride || 'gpt-4o-mini';
+              const res = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+                body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Reply OK.' }] })
+              });
+              if (!res.ok) {
+                const txt = await res.text().catch(() => '');
+                throw new Error(`HTTP ${res.status}. ${txt.slice(0, 140)}`);
+              }
+              const ms = Date.now() - t0;
+              showResult(true, `Connected! OpenAI (${model}) replied in ${ms}ms. Tap "Save AI Settings" if you haven't yet.`);
+            }
+          } catch (err) {
+            showResult(false, `Test failed: ${err && err.message ? err.message : String(err)}`);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Test Key';
+          }
         });
 
         root.querySelector('#exportCsvBtn')?.addEventListener('click', exportCsv);
