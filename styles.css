@@ -422,3 +422,4 @@ input[type="range"] { accent-color: var(--primary); }
 table { border-collapse: collapse; }
 
 .antialiased { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+.disabled\:opacity-50:disabled { opacity: 0.5; }

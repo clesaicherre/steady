@@ -481,6 +481,12 @@
       scanError: '',
       scanMode: 'photo', // 'photo' | 'search' | 'manual'
       scanSearch: '',
+      searchSource: 'brand', // 'brand' | 'builtin'
+      brandResults: [],
+      brandLoading: false,
+      brandError: '',
+      brandLastQuery: '',
+      brandAddingCode: '',
       draftMealName: '',
       draftMealType: guessMealType(timeStrNow()),
       draftTime: timeStrNow(),
@@ -850,6 +856,162 @@ Return ONLY valid JSON with this exact shape:
         ui.scanAnalyzing = false;
         render();
       }
+    }
+
+    function cleanBrandLabel(brands) {
+      const raw = Array.isArray(brands) ? brands : (brands ? String(brands).split(',') : []);
+      return raw
+        .map(b => String(b || '').replace(/^[a-z]{2}:/i, '').trim())
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(', ');
+    }
+
+    function normalizeOffProduct(p) {
+      const n = p && p.nutriments ? p.nutriments : {};
+      const name = String(p?.product_name || '').trim();
+      if (!name) return null;
+      const brand = cleanBrandLabel(p?.brands);
+      const sq = Number(p?.serving_quantity) || 0;
+      const hasServing = n['energy-kcal_serving'] != null || n['proteins_serving'] != null;
+      const pick = (k100, kSrv) => {
+        if (hasServing && n[kSrv] != null) return Number(n[kSrv]) || 0;
+        const v100 = Number(n[k100]) || 0;
+        return sq > 0 ? v100 * (sq / 100) : v100;
+      };
+      let calories = pick('energy-kcal_100g', 'energy-kcal_serving');
+      let protein_g = pick('proteins_100g', 'proteins_serving');
+      let carbs_g = pick('carbohydrates_100g', 'carbohydrates_serving');
+      let fat_g = pick('fat_100g', 'fat_serving');
+      let fiber_g = pick('fiber_100g', 'fiber_serving');
+      let sugar_g = pick('sugars_100g', 'sugars_serving');
+      let sat_fat_g = pick('saturated-fat_100g', 'saturated-fat_serving');
+      let sodiumG = (hasServing && n['sodium_serving'] != null)
+        ? Number(n['sodium_serving']) || 0
+        : (n['sodium_100g'] != null ? (Number(n['sodium_100g']) || 0) * (sq > 0 ? sq / 100 : 1) : ((Number(n['salt_100g']) || 0) * 0.4 * (sq > 0 ? sq / 100 : 1)));
+      let cholG = (hasServing && n['cholesterol_serving'] != null)
+        ? Number(n['cholesterol_serving']) || 0
+        : (Number(n['cholesterol_100g']) || 0) * (sq > 0 ? sq / 100 : 1);
+      let potasG = (hasServing && n['potassium_serving'] != null)
+        ? Number(n['potassium_serving']) || 0
+        : (Number(n['potassium_100g']) || 0) * (sq > 0 ? sq / 100 : 1);
+      let portion = '';
+
+      if (hasServing) {
+        portion = String(p?.serving_size || (sq > 0 ? `${Math.round(sq)}g serving` : '1 serving')).trim();
+      } else if (sq > 0 && calories <= 1400) {
+        portion = String(p?.serving_size || `${Math.round(sq)}g serving`).trim();
+      } else {
+        // Fallback cleanly to per-100g if serving missing or crowdsourced entry looks already scaled
+        calories = Number(n['energy-kcal_100g']) || 0;
+        protein_g = Number(n['proteins_100g']) || 0;
+        carbs_g = Number(n['carbohydrates_100g']) || 0;
+        fat_g = Number(n['fat_100g']) || 0;
+        fiber_g = Number(n['fiber_100g']) || 0;
+        sugar_g = Number(n['sugars_100g']) || 0;
+        sat_fat_g = Number(n['saturated-fat_100g']) || 0;
+        sodiumG = n['sodium_100g'] != null ? (Number(n['sodium_100g']) || 0) : ((Number(n['salt_100g']) || 0) * 0.4);
+        cholG = Number(n['cholesterol_100g']) || 0;
+        potasG = Number(n['potassium_100g']) || 0;
+        portion = p?.serving_size ? `per 100g (srv: ${String(p.serving_size).trim()})` : 'per 100g';
+      }
+
+      if (calories === 0 && protein_g === 0 && carbs_g === 0 && fat_g === 0) return null;
+
+      return {
+        code: String(p?.code || ''),
+        name,
+        brand,
+        displayName: brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} — ${name}` : name,
+        portion,
+        image: String(p?.image_front_small_url || ''),
+        macros: {
+          calories: round0(calories),
+          protein_g: round1(protein_g),
+          carbs_g: round1(carbs_g),
+          fat_g: round1(fat_g),
+          fiber_g: round1(fiber_g),
+          sugar_g: round1(sugar_g),
+          sodium_mg: round0(sodiumG * 1000),
+          sat_fat_g: round1(sat_fat_g),
+          cholesterol_mg: round0(cholG * 1000),
+          potassium_mg: round0(potasG * 1000)
+        }
+      };
+    }
+
+    async function searchOpenFoodFacts(rawQuery) {
+      const q = String(rawQuery || '').trim();
+      if (!q) return;
+      ui.brandLoading = true;
+      ui.brandError = '';
+      ui.brandLastQuery = q;
+      render();
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      try {
+        const fields = 'code,product_name,brands,serving_size,serving_quantity,nutriments,image_front_small_url';
+        if (/^\d{8,14}$/.test(q)) {
+          const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(q)}.json?fields=${fields}`, { signal: ctrl.signal });
+          if (!res.ok) throw new Error(`Lookup failed (HTTP ${res.status}).`);
+          const data = await res.json();
+          const item = (data.status === 1 && data.product) ? normalizeOffProduct(data.product) : null;
+          ui.brandResults = item ? [item] : [];
+          if (!item) ui.brandError = `No product found for barcode "${q}". Try searching by brand name.`;
+        } else {
+          const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=18&fields=${fields}`;
+          const res = await fetch(url, { signal: ctrl.signal });
+          if (!res.ok) throw new Error(`Open Food Facts returned HTTP ${res.status}.`);
+          const data = await res.json();
+          const hits = Array.isArray(data.hits) ? data.hits : [];
+          ui.brandResults = hits.map(normalizeOffProduct).filter(Boolean).slice(0, 14);
+        }
+      } catch (err) {
+        ui.brandResults = [];
+        ui.brandError = err && err.name === 'AbortError'
+          ? 'Search timed out after 10 seconds. Check your connection and try again.'
+          : (err && err.message ? err.message : 'Could not reach Open Food Facts.');
+      } finally {
+        clearTimeout(timer);
+        ui.brandLoading = false;
+        render();
+      }
+    }
+
+    async function addBrandFoodByCode(code, fallbackItem) {
+      ui.brandAddingCode = code;
+      render();
+      let chosen = fallbackItem;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      try {
+        if (code) {
+          const fields = 'code,product_name,brands,serving_size,serving_quantity,nutriments,image_front_small_url';
+          const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`, { signal: ctrl.signal });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.status === 1 && data.product) {
+              const detailed = normalizeOffProduct(data.product);
+              if (detailed) chosen = detailed;
+            }
+          }
+        }
+      } catch (e) { /* gracefully fall back to search hit */ }
+      finally { clearTimeout(timer); }
+
+      ui.brandAddingCode = '';
+      if (!chosen) { render(); return; }
+      ui.draftItems.push({
+        name: chosen.displayName,
+        portion: chosen.portion,
+        multiplier: 1,
+        base: pickMacros(chosen.macros)
+      });
+      if (!ui.draftMealName) ui.draftMealName = chosen.displayName;
+      if (ui.draftSource !== 'ai') ui.draftSource = 'db';
+      showToast(`Added ${chosen.displayName}`);
+      render();
     }
 
     function extractJson(text) {
@@ -1321,31 +1483,77 @@ Return ONLY valid JSON with this exact shape:
                 </div>
               ` : ui.scanMode === 'search' ? `
                 <div class="space-y-3">
-                  <div class="relative">
-                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]">${icon('search', 15)}</span>
-                    <input id="foodSearchInput" type="text" value="${esc(ui.scanSearch)}" placeholder="Search foods (e.g. salmon, protein, eggs, fiber)..." class="w-full pl-9 pr-3 py-2 rounded-xl text-sm" />
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" data-search-src="brand" class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${ui.searchSource === 'brand' ? 'tint-primary font-semibold' : 'tint-muted'}">Brand Names (Live)</button>
+                    <button type="button" data-search-src="builtin" class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${ui.searchSource === 'builtin' ? 'tint-primary font-semibold' : 'tint-muted'}">Built-in (Offline)</button>
                   </div>
-                  ${recents.length > 0 && !q ? `
-                    <div>
-                      <div class="text-xs font-medium text-[var(--muted-foreground)] mb-1.5">Recent Meals</div>
-                      <div class="flex flex-wrap gap-1.5">
-                        ${recents.map(r => `
-                          <button type="button" data-recent-meal="${r.id}" class="px-2.5 py-1 rounded-full text-xs tint-muted hover:opacity-80 cursor-pointer">+ ${esc(r.name)}</button>
+
+                  ${ui.searchSource === 'brand' ? `
+                    <form id="brandSearchForm" class="flex items-center gap-2">
+                      <div class="relative flex-1 min-w-0">
+                        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]">${icon('search', 15)}</span>
+                        <input id="foodSearchInput" type="text" value="${esc(ui.scanSearch)}" placeholder="Brand food or barcode (e.g. Fairlife, Chobani)..." class="w-full pl-9 pr-3 py-2 rounded-xl text-sm" />
+                      </div>
+                      <button type="submit" ${ui.brandLoading ? 'disabled' : ''} class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-60 cursor-pointer">
+                        ${ui.brandLoading ? 'Searching...' : 'Search'}
+                      </button>
+                    </form>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${['Fairlife protein', 'Chobani zero sugar', 'Quest bar', 'Premier Protein', 'Trader Joe'].map(chip => `
+                        <button type="button" data-brand-chip="${esc(chip)}" class="px-2.5 py-1 rounded-full text-xs tint-muted hover:opacity-80 cursor-pointer">${esc(chip)}</button>
+                      `).join('')}
+                    </div>
+                    ${ui.brandError ? `<div class="text-xs p-2.5 rounded-xl tint-error border border-[var(--error)]">${esc(ui.brandError)}</div>` : ''}
+                    ${ui.brandLoading ? `
+                      <div class="py-6 text-center text-xs text-[var(--muted-foreground)] inline-flex items-center justify-center gap-2 w-full"><span class="spinner"></span> Searching Open Food Facts...</div>
+                    ` : ui.brandResults.length > 0 ? `
+                      <div class="divide-y divide-[var(--card-border)] max-h-96 overflow-y-auto pr-1">
+                        ${ui.brandResults.map(item => `
+                          <div class="py-2.5 flex items-center gap-2.5">
+                            ${item.image ? `<img src="${esc(item.image)}" alt="" class="w-10 h-10 rounded-lg object-cover shrink-0 border border-[var(--card-border)]" loading="lazy" />` : `<div class="w-10 h-10 rounded-lg tint-muted flex items-center justify-center shrink-0">${icon('utensils', 15)}</div>`}
+                            <div class="flex-1 min-w-0">
+                              <div class="text-sm font-medium truncate">${esc(item.displayName)}</div>
+                              <div class="text-xs text-[var(--muted-foreground)] tabular truncate">${esc(item.portion)} · ${item.macros.calories} kcal · P ${item.macros.protein_g}g · C ${item.macros.carbs_g}g · F ${item.macros.fat_g}g</div>
+                            </div>
+                            <button type="button" data-add-brand="${esc(item.code)}" ${ui.brandAddingCode === item.code ? 'disabled' : ''} class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium tint-primary hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                              ${ui.brandAddingCode === item.code ? '...' : `${icon('plus', 13)} Add`}
+                            </button>
+                          </div>
                         `).join('')}
                       </div>
+                      <p class="text-xs text-[var(--muted-foreground)]">Powered by Open Food Facts (community data) — double-check serving size before saving.</p>
+                    ` : ui.brandLastQuery && !ui.brandError ? `
+                      <p class="text-xs text-[var(--muted-foreground)] py-4 text-center">No brand matches for "${esc(ui.brandLastQuery)}". Try a shorter brand name, a barcode number, or Built-in.</p>
+                    ` : `
+                      <p class="text-xs text-[var(--muted-foreground)] py-2">Search millions of packaged brand-name foods—or enter an 8–14 digit barcode number. No API key needed.</p>
+                    `}
+                  ` : `
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]">${icon('search', 15)}</span>
+                      <input id="foodSearchInput" type="text" value="${esc(ui.scanSearch)}" placeholder="Search offline foods (e.g. salmon, eggs, fiber)..." class="w-full pl-9 pr-3 py-2 rounded-xl text-sm" />
                     </div>
-                  ` : ''}
-                  <div class="divide-y divide-[var(--card-border)] max-h-96 overflow-y-auto pr-1">
-                    ${filteredFoods.length === 0 ? `<p class="text-xs text-[var(--muted-foreground)] py-4 text-center">No matches for "${esc(ui.scanSearch)}". Try Custom Entry.</p>` : filteredFoods.map(f => `
-                      <div class="py-2.5 flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="text-sm font-medium truncate">${esc(f.name)}</div>
-                          <div class="text-xs text-[var(--muted-foreground)] tabular">${esc(f.portion)} · ${f.calories} kcal · P ${f.protein_g}g · C ${f.carbs_g}g · F ${f.fat_g}g</div>
+                    ${recents.length > 0 && !q ? `
+                      <div>
+                        <div class="text-xs font-medium text-[var(--muted-foreground)] mb-1.5">Recent Meals</div>
+                        <div class="flex flex-wrap gap-1.5">
+                          ${recents.map(r => `
+                            <button type="button" data-recent-meal="${r.id}" class="px-2.5 py-1 rounded-full text-xs tint-muted hover:opacity-80 cursor-pointer">+ ${esc(r.name)}</button>
+                          `).join('')}
                         </div>
-                        <button type="button" data-add-db="${f.id}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium tint-primary hover:opacity-90 cursor-pointer">${icon('plus', 13)} Add</button>
                       </div>
-                    `).join('')}
-                  </div>
+                    ` : ''}
+                    <div class="divide-y divide-[var(--card-border)] max-h-96 overflow-y-auto pr-1">
+                      ${filteredFoods.length === 0 ? `<p class="text-xs text-[var(--muted-foreground)] py-4 text-center">No offline matches for "${esc(ui.scanSearch)}". Try Brand Names or Custom Entry.</p>` : filteredFoods.map(f => `
+                        <div class="py-2.5 flex items-center justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="text-sm font-medium truncate">${esc(f.name)}</div>
+                            <div class="text-xs text-[var(--muted-foreground)] tabular">${esc(f.portion)} · ${f.calories} kcal · P ${f.protein_g}g · C ${f.carbs_g}g · F ${f.fat_g}g</div>
+                          </div>
+                          <button type="button" data-add-db="${f.id}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium tint-primary hover:opacity-90 cursor-pointer">${icon('plus', 13)} Add</button>
+                        </div>
+                      `).join('')}
+                    </div>
+                  `}
                 </div>
               ` : `
                 <form id="customItemForm" class="space-y-3 text-xs">
@@ -2332,14 +2540,46 @@ Return ONLY valid JSON with this exact shape:
           });
         });
 
+        root.querySelectorAll('[data-search-src]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            ui.searchSource = btn.dataset.searchSrc;
+            render();
+          });
+        });
+
+        root.querySelector('#brandSearchForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const val = (root.querySelector('#foodSearchInput')?.value || '').trim();
+          ui.scanSearch = val;
+          if (val) searchOpenFoodFacts(val);
+        });
+
+        root.querySelectorAll('[data-brand-chip]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const q = btn.dataset.brandChip;
+            ui.scanSearch = q;
+            searchOpenFoodFacts(q);
+          });
+        });
+
+        root.querySelectorAll('[data-add-brand]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const code = btn.dataset.addBrand;
+            const found = ui.brandResults.find(x => x.code === code);
+            addBrandFoodByCode(code, found);
+          });
+        });
+
         const searchEl = root.querySelector('#foodSearchInput');
         if (searchEl) {
           searchEl.addEventListener('input', (e) => {
             ui.scanSearch = e.target.value;
-            const pos = e.target.selectionStart;
-            render();
-            const again = document.getElementById('foodSearchInput');
-            if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+            if (ui.searchSource === 'builtin') {
+              const pos = e.target.selectionStart;
+              render();
+              const again = document.getElementById('foodSearchInput');
+              if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+            }
           });
         }
 
