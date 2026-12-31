@@ -1,0 +1,2671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Steady — Meal &amp; Wegovy Pill Tracker</title>
+  <meta name="description" content="Daily food and macro tracker, meal photo analyzer, and oral Wegovy pill logger with a 30-minute countdown timer." />
+  <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0c1311" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Steady" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="antialiased">
+  <div id="app" class="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-20">
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl tint-primary flex items-center justify-center shrink-0" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            <path d="M12 12v.01"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-semibold tracking-tight truncate">Steady</h1>
+            <span id="headerDoseBadge" class="text-xs font-medium px-2 py-0.5 rounded-full tint-primary tabular">4 mg</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] truncate">Daily nutrition, meal photo log &amp; Wegovy pill tracker</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="quickScanBtn" type="button" class="ring-focus inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+            <circle cx="12" cy="13" r="3"/>
+          </svg>
+          <span>Snap Meal</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav id="mainNav" aria-label="Primary navigation" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-3 border-b border-[var(--card-border)]">
+      <!-- rendered by JS -->
+    </nav>
+
+    <!-- Sample Data Notice -->
+    <div id="sampleBanner" class="hidden mt-4 px-3.5 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2 text-[var(--muted-foreground)] min-w-0">
+        <span class="w-2 h-2 rounded-full bg-[var(--primary)] shrink-0"></span>
+        <span>Loaded with <strong class="text-[var(--foreground)] font-medium">sample logs</strong> so you can explore charts and test today's pill timer right away.</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="clearSampleBtn" type="button" class="px-2.5 py-1 rounded-lg tint-muted hover:opacity-80 font-medium cursor-pointer">Start Fresh</button>
+        <button id="dismissSampleBtn" type="button" class="px-2 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Hide</button>
+      </div>
+    </div>
+
+    <!-- Active View Container -->
+    <main id="viewRoot" class="mt-4 space-y-4 animate-in"></main>
+
+    <!-- Toast Container -->
+    <div id="toastArea" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none px-4 w-full max-w-md"></div>
+
+    <!-- Modal Root -->
+    <div id="modalRoot" class="hidden fixed inset-0 z-40 items-center justify-center p-3 sm:p-6"></div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    const STORAGE_KEY = 'steady_wegovy_nutrition_v1';
+    const DOSES = ['1.5 mg', '4 mg', '9 mg', '25 mg'];
+    const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
+    const SYMPTOMS = ['None', 'Nausea', 'Fullness', 'Heartburn', 'Fatigue', 'Constipation', 'Headache'];
+    const APPETITE_LEVELS = ['Low', 'Balanced', 'Strong'];
+    const WAIT_MINUTES_DEFAULT = 30;
+
+    // Curated nutrition database (realistic USDA-style values per single listed serving)
+    const FOOD_DB = [
+      { id: 'f_greek_parfait', name: 'Greek Yogurt Berry Parfait', portion: '1 bowl (240g)', calories: 285, protein_g: 22, carbs_g: 34, fat_g: 7, fiber_g: 5, sugar_g: 18, sodium_mg: 95, sat_fat_g: 2.5, cholesterol_mg: 12, potassium_mg: 380, tags: ['breakfast', 'high-protein'] },
+      { id: 'f_egg_avocado', name: 'Eggs & Avocado Sourdough Toast', portion: '2 eggs + 1 slice', calories: 380, protein_g: 18, carbs_g: 27, fat_g: 22, fiber_g: 7, sugar_g: 2, sodium_mg: 440, sat_fat_g: 5.5, cholesterol_mg: 372, potassium_mg: 490, tags: ['breakfast'] },
+      { id: 'f_protein_oatmeal', name: 'Protein Oatmeal with Banana & Walnuts', portion: '1 bowl (320g)', calories: 410, protein_g: 28, carbs_g: 50, fat_g: 11, fiber_g: 8, sugar_g: 14, sodium_mg: 180, sat_fat_g: 1.8, cholesterol_mg: 25, potassium_mg: 460, tags: ['breakfast', 'fiber'] },
+      { id: 'f_protein_shake', name: 'Ready-to-Drink Protein Shake', portion: '1 bottle (330 ml)', calories: 160, protein_g: 30, carbs_g: 5, fat_g: 3, fiber_g: 1, sugar_g: 1, sodium_mg: 220, sat_fat_g: 0.5, cholesterol_mg: 20, potassium_mg: 320, tags: ['snack', 'high-protein'] },
+      { id: 'f_cottage_fruit', name: 'Low-Fat Cottage Cheese & Pineapple', portion: '1 cup (225g)', calories: 220, protein_g: 24, carbs_g: 20, fat_g: 4.5, fiber_g: 1, sugar_g: 15, sodium_mg: 680, sat_fat_g: 2.5, cholesterol_mg: 18, potassium_mg: 290, tags: ['snack', 'high-protein'] },
+      { id: 'f_chicken_quinoa', name: 'Grilled Chicken Quinoa Bowl', portion: '1 bowl (380g)', calories: 490, protein_g: 42, carbs_g: 44, fat_g: 16, fiber_g: 7, sugar_g: 4, sodium_mg: 540, sat_fat_g: 3, cholesterol_mg: 98, potassium_mg: 740, tags: ['lunch', 'high-protein'] },
+      { id: 'f_salmon_veg', name: 'Roasted Salmon, Broccoli & Rice', portion: '1 plate (390g)', calories: 540, protein_g: 38, carbs_g: 42, fat_g: 24, fiber_g: 6, sugar_g: 4, sodium_mg: 410, sat_fat_g: 4.2, cholesterol_mg: 85, potassium_mg: 890, tags: ['dinner', 'high-protein'] },
+      { id: 'f_turkey_wrap', name: 'Turkey & Hummus Whole-Wheat Wrap', portion: '1 wrap (210g)', calories: 350, protein_g: 26, carbs_g: 34, fat_g: 12, fiber_g: 7, sugar_g: 3, sodium_mg: 760, sat_fat_g: 2.5, cholesterol_mg: 45, potassium_mg: 420, tags: ['lunch'] },
+      { id: 'f_caesar_chicken', name: 'Chicken Caesar Salad (light dressing)', portion: '1 large bowl', calories: 430, protein_g: 38, carbs_g: 15, fat_g: 24, fiber_g: 4, sugar_g: 3, sodium_mg: 780, sat_fat_g: 5.5, cholesterol_mg: 105, potassium_mg: 510, tags: ['lunch', 'high-protein'] },
+      { id: 'f_edamame', name: 'Steamed Edamame (sea salt)', portion: '1 cup shelled (155g)', calories: 189, protein_g: 18, carbs_g: 14, fat_g: 8, fiber_g: 8, sugar_g: 3, sodium_mg: 240, sat_fat_g: 1, cholesterol_mg: 0, potassium_mg: 676, tags: ['snack', 'fiber'] },
+      { id: 'f_apple_pb', name: 'Apple Slices & Peanut Butter', portion: '1 medium apple + 1.5 tbsp', calories: 235, protein_g: 6, carbs_g: 29, fat_g: 12, fiber_g: 6, sugar_g: 21, sodium_mg: 110, sat_fat_g: 2.2, cholesterol_mg: 0, potassium_mg: 350, tags: ['snack', 'fiber'] },
+      { id: 'f_burrito_bowl', name: 'Chicken Burrito Bowl (no chips)', portion: '1 bowl (420g)', calories: 585, protein_g: 45, carbs_g: 52, fat_g: 21, fiber_g: 12, sugar_g: 5, sodium_mg: 980, sat_fat_g: 6, cholesterol_mg: 108, potassium_mg: 860, tags: ['lunch', 'dinner', 'fiber'] },
+      { id: 'f_stir_fry_tofu', name: 'Tofu & Vegetable Stir-Fry', portion: '1 bowl (350g)', calories: 380, protein_g: 22, carbs_g: 40, fat_g: 15, fiber_g: 7, sugar_g: 9, sodium_mg: 820, sat_fat_g: 2, cholesterol_mg: 0, potassium_mg: 620, tags: ['dinner', 'plant'] },
+      { id: 'f_shrimp_tacos', name: 'Grilled Shrimp Tacos (corn tortilla)', portion: '2 tacos', calories: 340, protein_g: 28, carbs_g: 32, fat_g: 11, fiber_g: 5, sugar_g: 3, sodium_mg: 590, sat_fat_g: 2, cholesterol_mg: 160, potassium_mg: 410, tags: ['dinner'] },
+      { id: 'f_lentil_soup', name: 'Hearty Lentil & Vegetable Soup', portion: '1.5 cups (370g)', calories: 265, protein_g: 16, carbs_g: 42, fat_g: 4, fiber_g: 13, sugar_g: 6, sodium_mg: 620, sat_fat_g: 0.6, cholesterol_mg: 0, potassium_mg: 680, tags: ['lunch', 'fiber'] },
+      { id: 'f_med_salad', name: 'Mediterranean Chickpea & Feta Salad', portion: '1 bowl (310g)', calories: 390, protein_g: 14, carbs_g: 38, fat_g: 20, fiber_g: 9, sugar_g: 7, sodium_mg: 690, sat_fat_g: 5, cholesterol_mg: 25, potassium_mg: 540, tags: ['lunch', 'fiber'] },
+      { id: 'f_steak_asparagus', name: 'Sirloin Steak, Asparagus & Sweet Potato', portion: '1 plate (360g)', calories: 520, protein_g: 44, carbs_g: 34, fat_g: 22, fiber_g: 6, sugar_g: 7, sodium_mg: 390, sat_fat_g: 7.5, cholesterol_mg: 110, potassium_mg: 910, tags: ['dinner', 'high-protein'] },
+      { id: 'f_almonds', name: 'Roasted Almonds', portion: '1 oz (23 almonds)', calories: 164, protein_g: 6, carbs_g: 6, fat_g: 14, fiber_g: 3.5, sugar_g: 1, sodium_mg: 90, sat_fat_g: 1.1, cholesterol_mg: 0, potassium_mg: 208, tags: ['snack'] },
+      { id: 'f_hard_eggs', name: 'Hard-Boiled Eggs', portion: '2 large eggs', calories: 143, protein_g: 12.6, carbs_g: 1, fat_g: 9.5, fiber_g: 0, sugar_g: 0.6, sodium_mg: 124, sat_fat_g: 3.1, cholesterol_mg: 372, potassium_mg: 126, tags: ['snack', 'high-protein'] },
+      { id: 'f_chia_pudding', name: 'Vanilla Chia Pudding with Raspberries', portion: '1 jar (220g)', calories: 250, protein_g: 8, carbs_g: 24, fat_g: 14, fiber_g: 12, sugar_g: 6, sodium_mg: 90, sat_fat_g: 1.5, cholesterol_mg: 0, potassium_mg: 270, tags: ['breakfast', 'fiber'] },
+      { id: 'f_sushi_roll', name: 'Salmon Avocado Roll (8 pcs)', portion: '1 roll (220g)', calories: 355, protein_g: 16, carbs_g: 44, fat_g: 12, fiber_g: 5, sugar_g: 6, sodium_mg: 520, sat_fat_g: 1.8, cholesterol_mg: 34, potassium_mg: 390, tags: ['lunch', 'dinner'] },
+      { id: 'f_poke_bowl', name: 'Ahi Tuna Poke Bowl', portion: '1 bowl (380g)', calories: 510, protein_g: 36, carbs_g: 54, fat_g: 16, fiber_g: 6, sugar_g: 8, sodium_mg: 860, sat_fat_g: 2.3, cholesterol_mg: 48, potassium_mg: 650, tags: ['lunch', 'dinner'] },
+      { id: 'f_egg_white_bites', name: 'Egg White & Spinach Bites', portion: '2 bites (130g)', calories: 170, protein_g: 19, carbs_g: 6, fat_g: 8, fiber_g: 1, sugar_g: 2, sodium_mg: 450, sat_fat_g: 4, cholesterol_mg: 25, potassium_mg: 240, tags: ['breakfast', 'high-protein'] },
+      { id: 'f_latte_protein', name: 'Iced Protein Coffee Latte', portion: '16 oz glass', calories: 155, protein_g: 22, carbs_g: 8, fat_g: 3.5, fiber_g: 0, sugar_g: 5, sodium_mg: 190, sat_fat_g: 1, cholesterol_mg: 15, potassium_mg: 280, tags: ['breakfast', 'snack'] },
+      { id: 'f_grilled_chicken_breast', name: 'Grilled Chicken Breast', portion: '5 oz cooked (140g)', calories: 231, protein_g: 43, carbs_g: 0, fat_g: 5, fiber_g: 0, sugar_g: 0, sodium_mg: 104, sat_fat_g: 1.4, cholesterol_mg: 119, potassium_mg: 360, tags: ['component', 'high-protein'] },
+      { id: 'f_brown_rice', name: 'Cooked Brown Rice', portion: '3/4 cup (145g)', calories: 162, protein_g: 3.8, carbs_g: 34, fat_g: 1.5, fiber_g: 2.6, sugar_g: 0.4, sodium_mg: 7, sat_fat_g: 0.3, cholesterol_mg: 0, potassium_mg: 115, tags: ['component'] },
+      { id: 'f_steamed_broccoli', name: 'Steamed Broccoli', portion: '1.5 cups (135g)', calories: 47, protein_g: 3.2, carbs_g: 9.7, fat_g: 0.5, fiber_g: 4.5, sugar_g: 2, sodium_mg: 45, sat_fat_g: 0.1, cholesterol_mg: 0, potassium_mg: 420, tags: ['component', 'fiber'] },
+      { id: 'f_avocado_half', name: 'Fresh Avocado', portion: '1/2 medium (75g)', calories: 120, protein_g: 1.5, carbs_g: 6.4, fat_g: 11, fiber_g: 5, sugar_g: 0.5, sodium_mg: 5, sat_fat_g: 1.6, cholesterol_mg: 0, potassium_mg: 365, tags: ['component', 'fiber'] },
+      { id: 'f_olive_oil', name: 'Extra-Virgin Olive Oil', portion: '1 tbsp (14g)', calories: 119, protein_g: 0, carbs_g: 0, fat_g: 13.5, fiber_g: 0, sugar_g: 0, sodium_mg: 0, sat_fat_g: 1.9, cholesterol_mg: 0, potassium_mg: 0, tags: ['component'] },
+      { id: 'f_hummus_veg', name: 'Hummus & Crunchy Veggie Sticks', portion: '1/3 cup + veggies', calories: 195, protein_g: 6, carbs_g: 21, fat_g: 10, fiber_g: 6, sugar_g: 4, sodium_mg: 310, sat_fat_g: 1.4, cholesterol_mg: 0, potassium_mg: 380, tags: ['snack', 'fiber'] },
+      { id: 'f_roasted_salmon_fillet', name: 'Roasted Atlantic Salmon Fillet', portion: '5 oz cooked (140g)', calories: 290, protein_g: 31, carbs_g: 0, fat_g: 18, fiber_g: 0, sugar_g: 0, sodium_mg: 86, sat_fat_g: 3.5, cholesterol_mg: 82, potassium_mg: 530, tags: ['component', 'high-protein'] },
+      { id: 'f_baked_sweet_potato', name: 'Baked Sweet Potato', portion: '1 medium (130g)', calories: 115, protein_g: 2.6, carbs_g: 27, fat_g: 0.2, fiber_g: 4, sugar_g: 8, sodium_mg: 45, sat_fat_g: 0, cholesterol_mg: 0, potassium_mg: 542, tags: ['component', 'fiber'] },
+      { id: 'f_banana', name: 'Medium Banana', portion: '1 medium (118g)', calories: 105, protein_g: 1.3, carbs_g: 27, fat_g: 0.4, fiber_g: 3.1, sugar_g: 14, sodium_mg: 1, sat_fat_g: 0.1, cholesterol_mg: 0, potassium_mg: 422, tags: ['snack'] },
+      { id: 'f_cheese_stick', name: 'Part-Skim Mozzarella String Cheese', portion: '2 sticks (56g)', calories: 160, protein_g: 14, carbs_g: 2, fat_g: 10, fiber_g: 0, sugar_g: 0, sodium_mg: 400, sat_fat_g: 6, cholesterol_mg: 36, potassium_mg: 42, tags: ['snack', 'high-protein'] }
+    ];
+
+    // 3 demo meal photos rendered via SVG -> data URL for instant zero-setup testing
+    const SAMPLE_MEALS = [
+      {
+        id: 'sample_salmon',
+        label: 'Salmon & Broccoli Bowl',
+        mealType: 'Dinner',
+        colors: ['#1e3a4c', '#e07a5f', '#4e8a62', '#e8d8b9'],
+        subtitle: 'Atlantic salmon, brown rice, steamed broccoli & avocado',
+        svgBody: `
+          <rect width="600" height="360" fill="#20303a"/>
+          <ellipse cx="300" cy="180" rx="190" ry="150" fill="#f3eee6"/>
+          <ellipse cx="300" cy="180" rx="164" ry="126" fill="#ebe3d6"/>
+          <ellipse cx="245" cy="145" rx="76" ry="52" fill="#e6dcc5"/>
+          <circle cx="220" cy="130" r="8" fill="#d8cbb0"/><circle cx="265" cy="142" r="7" fill="#d8cbb0"/><circle cx="236" cy="160" r="9" fill="#d8cbb0"/>
+          <path d="M275 110 Q380 85 415 160 Q405 225 320 225 Q265 180 275 110Z" fill="#e07a5f"/>
+          <path d="M295 128 Q355 120 392 150" stroke="#f6c1ae" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <path d="M292 158 Q355 150 398 178" stroke="#f6c1ae" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <path d="M298 190 Q350 185 385 205" stroke="#f6c1ae" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <circle cx="215" cy="222" r="32" fill="#467d57"/><circle cx="248" cy="240" r="26" fill="#529166"/><circle cx="192" cy="240" r="24" fill="#3a6b49"/>
+          <circle cx="315" cy="252" r="24" fill="#9bc26b"/><circle cx="348" cy="244" r="22" fill="#a8cf76"/>
+        `,
+        items: [
+          { name: 'Roasted Atlantic Salmon Fillet', portion: '5 oz (140g)', calories: 290, protein_g: 31, carbs_g: 0, fat_g: 18, fiber_g: 0, sugar_g: 0, sodium_mg: 86, sat_fat_g: 3.5, cholesterol_mg: 82, potassium_mg: 530 },
+          { name: 'Cooked Brown Rice', portion: '3/4 cup (145g)', calories: 162, protein_g: 3.8, carbs_g: 34, fat_g: 1.5, fiber_g: 2.6, sugar_g: 0.4, sodium_mg: 7, sat_fat_g: 0.3, cholesterol_mg: 0, potassium_mg: 115 },
+          { name: 'Steamed Broccoli', portion: '1.5 cups (135g)', calories: 47, protein_g: 3.2, carbs_g: 9.7, fat_g: 0.5, fiber_g: 4.5, sugar_g: 2, sodium_mg: 45, sat_fat_g: 0.1, cholesterol_mg: 0, potassium_mg: 420 },
+          { name: 'Fresh Avocado', portion: '1/3 medium (50g)', calories: 80, protein_g: 1, carbs_g: 4.3, fat_g: 7.3, fiber_g: 3.3, sugar_g: 0.3, sodium_mg: 4, sat_fat_g: 1.1, cholesterol_mg: 0, potassium_mg: 243 }
+        ]
+      },
+      {
+        id: 'sample_yogurt',
+        label: 'Greek Yogurt Berry Bowl',
+        mealType: 'Breakfast',
+        subtitle: 'Plain Greek yogurt, mixed berries, chia & sliced almonds',
+        svgBody: `
+          <rect width="600" height="360" fill="#2e2a36"/>
+          <circle cx="300" cy="180" r="142" fill="#ece6df"/>
+          <circle cx="300" cy="180" r="120" fill="#faf8f5"/>
+          <circle cx="242" cy="150" r="24" fill="#c73e5f"/><circle cx="272" cy="134" r="21" fill="#d94e6f"/><circle cx="232" cy="184" r="20" fill="#a82c4b"/>
+          <circle cx="350" cy="150" r="13" fill="#46588a"/><circle cx="372" cy="168" r="12" fill="#3a4a75"/><circle cx="340" cy="176" r="11" fill="#51649c"/>
+          <circle cx="366" cy="138" r="11" fill="#46588a"/><circle cx="318" cy="148" r="11" fill="#3a4a75"/>
+          <ellipse cx="295" cy="222" rx="18" ry="8" transform="rotate(-18 295 222)" fill="#d6b485"/>
+          <ellipse cx="330" cy="212" rx="17" ry="8" transform="rotate(24 330 212)" fill="#c9a273"/>
+          <ellipse cx="268" cy="236" rx="16" ry="7" transform="rotate(14 268 236)" fill="#e0c39a"/>
+        `,
+        items: [
+          { name: 'Plain Nonfat Greek Yogurt', portion: '1 cup (225g)', calories: 135, protein_g: 23, carbs_g: 8, fat_g: 0.9, fiber_g: 0, sugar_g: 7, sodium_mg: 82, sat_fat_g: 0.2, cholesterol_mg: 11, potassium_mg: 320 },
+          { name: 'Mixed Berries (raspberries & blueberries)', portion: '3/4 cup (105g)', calories: 58, protein_g: 1, carbs_g: 14, fat_g: 0.4, fiber_g: 4.5, sugar_g: 7.5, sodium_mg: 1, sat_fat_g: 0, cholesterol_mg: 0, potassium_mg: 120 },
+          { name: 'Sliced Almonds & Chia Seeds', portion: '2 tbsp (22g)', calories: 125, protein_g: 4.2, carbs_g: 6.5, fat_g: 9.5, fiber_g: 4.8, sugar_g: 0.5, sodium_mg: 4, sat_fat_g: 0.9, cholesterol_mg: 0, potassium_mg: 140 },
+          { name: 'Honey Drizzle', portion: '1 tsp (7g)', calories: 21, protein_g: 0, carbs_g: 5.8, fat_g: 0, fiber_g: 0, sugar_g: 5.7, sodium_mg: 0, sat_fat_g: 0, cholesterol_mg: 0, potassium_mg: 4 }
+        ]
+      },
+      {
+        id: 'sample_chicken_bowl',
+        label: 'Grilled Chicken Power Bowl',
+        mealType: 'Lunch',
+        subtitle: 'Grilled chicken, quinoa, black beans, greens & olive oil',
+        svgBody: `
+          <rect width="600" height="360" fill="#233329"/>
+          <ellipse cx="300" cy="180" rx="184" ry="145" fill="#e9e4dc"/>
+          <ellipse cx="300" cy="180" rx="160" ry="122" fill="#d9d1c5"/>
+          <circle cx="220" cy="160" r="56" fill="#5e9654"/><circle cx="242" cy="136" r="40" fill="#6dab61"/>
+          <rect x="282" y="108" width="110" height="24" rx="10" transform="rotate(8 282 108)" fill="#c98e59"/>
+          <rect x="286" y="138" width="112" height="24" rx="10" transform="rotate(8 286 138)" fill="#b87d4a"/>
+          <rect x="290" y="168" width="106" height="24" rx="10" transform="rotate(8 290 168)" fill="#c98e59"/>
+          <circle cx="268" cy="236" r="32" fill="#463a35"/><circle cx="288" cy="242" r="24" fill="#3a2f2a"/>
+          <circle cx="348" cy="232" r="30" fill="#e3c596"/>
+          <circle cx="204" cy="222" r="14" fill="#e05246"/><circle cx="222" cy="242" r="12" fill="#eb6358"/>
+        `,
+        items: [
+          { name: 'Grilled Chicken Breast', portion: '5 oz (140g)', calories: 231, protein_g: 43, carbs_g: 0, fat_g: 5, fiber_g: 0, sugar_g: 0, sodium_mg: 104, sat_fat_g: 1.4, cholesterol_mg: 119, potassium_mg: 360 },
+          { name: 'Cooked Quinoa', portion: '3/4 cup (140g)', calories: 166, protein_g: 6, carbs_g: 29, fat_g: 2.6, fiber_g: 3.9, sugar_g: 1.2, sodium_mg: 10, sat_fat_g: 0.3, cholesterol_mg: 0, potassium_mg: 238 },
+          { name: 'Black Beans', portion: '1/3 cup (57g)', calories: 76, protein_g: 5, carbs_g: 13.5, fat_g: 0.3, fiber_g: 5, sugar_g: 0.2, sodium_mg: 120, sat_fat_g: 0.1, cholesterol_mg: 0, potassium_mg: 204 },
+          { name: 'Mixed Greens, Cherry Tomatoes & Olive Oil', portion: '1.5 cups + 2 tsp oil', calories: 102, protein_g: 1.4, carbs_g: 4.5, fat_g: 9.2, fiber_g: 1.8, sugar_g: 2.2, sodium_mg: 18, sat_fat_g: 1.3, cholesterol_mg: 0, potassium_mg: 210 }
+        ]
+      }
+    ];
+
+    function sampleSvgDataUrl(sample) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360">${sample.svgBody}</svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    // ---- Date Helpers ----
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function dateKey(d = new Date()) {
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    function parseDateKey(str) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    function addDays(str, delta) {
+      const d = parseDateKey(str);
+      d.setDate(d.getDate() + delta);
+      return dateKey(d);
+    }
+    function formatDateLabel(str) {
+      const today = dateKey();
+      const yest = addDays(today, -1);
+      const d = parseDateKey(str);
+      const opts = { weekday: 'short', month: 'short', day: 'numeric' };
+      const base = d.toLocaleDateString('en-US', opts);
+      if (str === today) return `Today · ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+      if (str === yest) return `Yesterday · ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+      return base;
+    }
+    function timeStrNow() {
+      const n = new Date();
+      return `${pad(n.getHours())}:${pad(n.getMinutes())}`;
+    }
+    function formatTime12(hhmm) {
+      if (!hhmm || !hhmm.includes(':')) return '--:--';
+      let [h, m] = hhmm.split(':').map(Number);
+      const ap = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      return `${h}:${pad(m)} ${ap}`;
+    }
+    function minutesOfDay(hhmm) {
+      if (!hhmm || !hhmm.includes(':')) return null;
+      const [h, m] = hhmm.split(':').map(Number);
+      return h * 60 + m;
+    }
+    function uid() {
+      return 'id_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+    }
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function round1(n) { return Math.round((Number(n) || 0) * 10) / 10; }
+    function round0(n) { return Math.round(Number(n) || 0); }
+
+    // ---- Default & Seed State ----
+    function defaultGoals() {
+      return {
+        calories: 1650,
+        protein_g: 115,
+        carbs_g: 150,
+        fat_g: 55,
+        fiber_g: 28,
+        water_oz: 64
+      };
+    }
+
+    function defaultSettings() {
+      return {
+        activeDose: '4 mg',
+        preferredTime: '07:15',
+        waitMinutes: WAIT_MINUTES_DEFAULT,
+        doseStartDate: addDays(dateKey(), -12),
+        weightUnit: 'lbs',
+        aiProvider: 'none', // 'none' | 'gemini' | 'openai'
+        apiKey: '',
+        modelName: '',
+        saveThumbnails: true
+      };
+    }
+
+    function buildSeedState() {
+      const today = dateKey();
+      const meals = [];
+      const pills = {};
+      const water = {};
+      const checkins = {};
+      const weights = [];
+
+      const mealTemplates = [
+        [
+          { name: 'Greek Yogurt Berry Parfait', mealType: 'Breakfast', time: '08:05', f: FOOD_DB[0] },
+          { name: 'Grilled Chicken Quinoa Bowl', mealType: 'Lunch', time: '12:40', f: FOOD_DB[5] },
+          { name: 'Protein Shake', mealType: 'Snack', time: '15:30', f: FOOD_DB[3] },
+          { name: 'Roasted Salmon, Broccoli & Rice', mealType: 'Dinner', time: '18:30', f: FOOD_DB[6] }
+        ],
+        [
+          { name: 'Eggs & Avocado Sourdough Toast', mealType: 'Breakfast', time: '08:15', f: FOOD_DB[1] },
+          { name: 'Chicken Caesar Salad', mealType: 'Lunch', time: '12:50', f: FOOD_DB[8] },
+          { name: 'Steamed Edamame', mealType: 'Snack', time: '15:45', f: FOOD_DB[9] },
+          { name: 'Chicken Burrito Bowl', mealType: 'Dinner', time: '18:55', f: FOOD_DB[11] }
+        ],
+        [
+          { name: 'Protein Oatmeal with Banana', mealType: 'Breakfast', time: '08:00', f: FOOD_DB[2] },
+          { name: 'Turkey & Hummus Wrap', mealType: 'Lunch', time: '12:30', f: FOOD_DB[7] },
+          { name: 'Apple Slices & Peanut Butter', mealType: 'Snack', time: '16:00', f: FOOD_DB[10] },
+          { name: 'Tofu & Vegetable Stir-Fry', mealType: 'Dinner', time: '18:45', f: FOOD_DB[12] }
+        ]
+      ];
+
+      // Seed past 11 days
+      for (let i = 11; i >= 1; i--) {
+        const dk = addDays(today, -i);
+        const tpl = mealTemplates[i % mealTemplates.length];
+        const missed = (i === 10);
+        pills[dk] = missed ? {
+          status: 'skipped',
+          dose: '4 mg',
+          time: '',
+          emptyStomach: false,
+          waterOk: false,
+          swallowedWhole: false,
+          waited30: false,
+          note: 'Early flight, skipped dose per label guidance.'
+        } : {
+          status: 'taken',
+          dose: '4 mg',
+          time: `07:${pad(10 + (i % 15))}`,
+          emptyStomach: true,
+          waterOk: true,
+          swallowedWhole: true,
+          waited30: true,
+          note: i === 2 ? 'Felt great all morning.' : ''
+        };
+
+        tpl.forEach((entry, idx) => {
+          const factor = (i % 3 === 0 && idx === 3) ? 0.85 : 1;
+          meals.push(createMealRecord({
+            date: dk,
+            mealType: entry.mealType,
+            time: entry.time,
+            name: entry.name,
+            source: idx === 1 ? 'sample' : 'db',
+            items: [{
+              name: entry.f.name,
+              portion: factor === 1 ? entry.f.portion : `${factor}x ${entry.f.portion}`,
+              multiplier: factor,
+              base: pickMacros(entry.f)
+            }]
+          }));
+        });
+
+        water[dk] = 48 + ((i * 8) % 32);
+        checkins[dk] = {
+          appetite: i % 4 === 0 ? 'Low' : 'Balanced',
+          symptoms: i === 7 ? ['Nausea', 'Fullness'] : (i === 4 ? ['Fullness'] : (i === 9 ? ['Heartburn'] : ['None'])),
+          note: i === 7 ? 'Mild nausea after heavier dinner.' : ''
+        };
+        if (i % 2 === 1 || i === 1) {
+          weights.push({ date: dk, weight: round1(194.2 - (11 - i) * 0.28) });
+        }
+      }
+
+      // Today: seed 2 meals so rings look informative immediately, leave pill unlogged so user can test the live 30-min countdown!
+      meals.push(createMealRecord({
+        date: today,
+        mealType: 'Breakfast',
+        time: '08:15',
+        name: 'Greek Yogurt Berry Parfait',
+        source: 'sample',
+        photoUrl: sampleSvgDataUrl(SAMPLE_MEALS[1]),
+        items: SAMPLE_MEALS[1].items.map(it => ({
+          name: it.name, portion: it.portion, multiplier: 1, base: pickMacros(it)
+        }))
+      }));
+      meals.push(createMealRecord({
+        date: today,
+        mealType: 'Lunch',
+        time: '12:45',
+        name: 'Grilled Chicken Power Bowl',
+        source: 'sample',
+        photoUrl: sampleSvgDataUrl(SAMPLE_MEALS[2]),
+        items: SAMPLE_MEALS[2].items.map(it => ({
+          name: it.name, portion: it.portion, multiplier: 1, base: pickMacros(it)
+        }))
+      }));
+      water[today] = 32;
+      checkins[today] = { appetite: 'Balanced', symptoms: ['None'], note: '' };
+
+      return {
+        version: 1,
+        isSample: true,
+        bannerDismissed: false,
+        goals: defaultGoals(),
+        settings: defaultSettings(),
+        meals,
+        pills,
+        water,
+        checkins,
+        weights
+      };
+    }
+
+    function buildEmptyState() {
+      return {
+        version: 1,
+        isSample: false,
+        bannerDismissed: true,
+        goals: defaultGoals(),
+        settings: defaultSettings(),
+        meals: [],
+        pills: {},
+        water: {},
+        checkins: {},
+        weights: []
+      };
+    }
+
+    function pickMacros(obj) {
+      return {
+        calories: Number(obj.calories) || 0,
+        protein_g: Number(obj.protein_g) || 0,
+        carbs_g: Number(obj.carbs_g) || 0,
+        fat_g: Number(obj.fat_g) || 0,
+        fiber_g: Number(obj.fiber_g) || 0,
+        sugar_g: Number(obj.sugar_g) || 0,
+        sodium_mg: Number(obj.sodium_mg) || 0,
+        sat_fat_g: Number(obj.sat_fat_g) || 0,
+        cholesterol_mg: Number(obj.cholesterol_mg) || 0,
+        potassium_mg: Number(obj.potassium_mg) || 0
+      };
+    }
+
+    function sumItemMacros(items) {
+      const tot = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0, sat_fat_g: 0, cholesterol_mg: 0, potassium_mg: 0 };
+      (items || []).forEach(it => {
+        const mult = Number(it.multiplier) || 1;
+        const b = it.base || it;
+        Object.keys(tot).forEach(k => { tot[k] += (Number(b[k]) || 0) * mult; });
+      });
+      return tot;
+    }
+
+    function createMealRecord({ date, mealType, time, name, items, source = 'manual', photoUrl = '', notes = '' }) {
+      return {
+        id: uid(),
+        date: date || dateKey(),
+        mealType: mealType || guessMealType(time),
+        time: time || timeStrNow(),
+        name: name || 'Logged Meal',
+        source, // 'ai' | 'sample' | 'db' | 'manual'
+        photoUrl: photoUrl || '',
+        notes: notes || '',
+        items: items || [],
+        totals: sumItemMacros(items || [])
+      };
+    }
+
+    function guessMealType(hhmm) {
+      const mins = minutesOfDay(hhmm || timeStrNow());
+      if (mins === null) return 'Lunch';
+      if (mins < 10 * 60 + 30) return 'Breakfast';
+      if (mins < 15 * 60) return 'Lunch';
+      if (mins < 20 * 60 + 30) return 'Dinner';
+      return 'Snack';
+    }
+
+    // ---- Persistence ----
+    let state = loadState();
+    let ui = {
+      tab: 'today', // 'today' | 'scan' | 'pill' | 'trends' | 'settings'
+      selectedDate: dateKey(),
+      expandedMealId: null,
+      trendsRange: 14,
+      calMonthOffset: 0,
+      // Scan / log meal draft
+      scanPhotoUrl: '',
+      scanPhotoMime: 'image/jpeg',
+      scanAnalyzing: false,
+      scanError: '',
+      scanMode: 'photo', // 'photo' | 'search' | 'manual'
+      scanSearch: '',
+      draftMealName: '',
+      draftMealType: guessMealType(timeStrNow()),
+      draftTime: timeStrNow(),
+      draftItems: [],
+      draftNotes: '',
+      draftSource: 'manual',
+      draftConfidence: '',
+      draftTip: '',
+      draftAttachPhoto: true
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.meals)) {
+            parsed.goals = { ...defaultGoals(), ...(parsed.goals || {}) };
+            parsed.settings = { ...defaultSettings(), ...(parsed.settings || {}) };
+            parsed.pills = parsed.pills || {};
+            parsed.water = parsed.water || {};
+            parsed.checkins = parsed.checkins || {};
+            parsed.weights = Array.isArray(parsed.weights) ? parsed.weights : [];
+            return parsed;
+          }
+        }
+      } catch (e) { /* fallback to seed */ }
+      return buildSeedState();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // Likely storage quota exceeded because of large image thumbnails
+        if (e && e.name === 'QuotaExceededError') {
+          showToast('Browser storage full — try disabling saved thumbnails in Settings.', 'warning');
+        }
+      }
+    }
+
+    // ---- Domain Calculations ----
+    function mealsForDate(dk) {
+      return state.meals
+        .filter(m => m.date === dk)
+        .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    }
+
+    function totalsForDate(dk) {
+      const tot = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0, sat_fat_g: 0, cholesterol_mg: 0, potassium_mg: 0 };
+      mealsForDate(dk).forEach(m => {
+        const mt = m.totals || sumItemMacros(m.items);
+        Object.keys(tot).forEach(k => { tot[k] += Number(mt[k]) || 0; });
+      });
+      return tot;
+    }
+
+    function pillStreak() {
+      let streak = 0;
+      const today = dateKey();
+      let cursor = today;
+      if (!state.pills[cursor] || state.pills[cursor].status !== 'taken') {
+        cursor = addDays(today, -1);
+      }
+      while (state.pills[cursor] && state.pills[cursor].status === 'taken') {
+        streak++;
+        cursor = addDays(cursor, -1);
+      }
+      return streak;
+    }
+
+    function waitRemainingMs(dk) {
+      const p = state.pills[dk];
+      if (!p || p.status !== 'taken' || !p.takenAtIso || dk !== dateKey()) return 0;
+      const waitMs = (Number(state.settings.waitMinutes) || 30) * 60 * 1000;
+      const end = new Date(p.takenAtIso).getTime() + waitMs;
+      return Math.max(0, end - Date.now());
+    }
+
+    function isMealInsideWaitWindow(meal, pillRecord) {
+      if (!pillRecord || pillRecord.status !== 'taken' || !pillRecord.time || !meal.time) return false;
+      const pm = minutesOfDay(pillRecord.time);
+      const mm = minutesOfDay(meal.time);
+      if (pm === null || mm === null) return false;
+      const diff = mm - pm;
+      const waitMins = Number(state.settings.waitMinutes) || 30;
+      return diff >= 0 && diff < waitMins;
+    }
+
+    function readyToEatTime(pillTime) {
+      const mins = minutesOfDay(pillTime);
+      if (mins === null) return '';
+      const total = (mins + (Number(state.settings.waitMinutes) || 30)) % (24 * 60);
+      return formatTime12(`${pad(Math.floor(total / 60))}:${pad(total % 60)}`);
+    }
+
+    function fmtCountdown(ms) {
+      const totalSec = Math.ceil(ms / 1000);
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return `${pad(m)}:${pad(s)}`;
+    }
+
+    function daysOnCurrentDose() {
+      const start = state.settings.doseStartDate;
+      if (!start) return 1;
+      const diff = Math.round((parseDateKey(dateKey()) - parseDateKey(start)) / (86400 * 1000));
+      return Math.max(1, diff + 1);
+    }
+
+    // ---- Toasts & Custom Modal ----
+    function showToast(msg, kind = 'success') {
+      const area = document.getElementById('toastArea');
+      const el = document.createElement('div');
+      const cls = kind === 'error' ? 'tint-error border-[var(--error)]' : kind === 'warning' ? 'tint-warning border-[var(--warning)]' : 'tint-success border-[var(--success)]';
+      el.className = `pointer-events-auto text-xs font-medium px-3.5 py-2 rounded-xl border bg-[var(--card)] shadow-sm ${cls} animate-in`;
+      el.textContent = msg;
+      area.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 2800);
+    }
+
+    function openModal(html, onBind) {
+      const root = document.getElementById('modalRoot');
+      root.innerHTML = `
+        <div id="modalBackdrop" class="fixed inset-0 bg-black/50 backdrop-blur-[1px]"></div>
+        <div class="relative z-10 w-full max-w-md max-h-[88vh] overflow-y-auto bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 shadow-xl animate-in">
+          ${html}
+        </div>
+      `;
+      root.classList.remove('hidden');
+      root.classList.add('flex');
+      document.getElementById('modalBackdrop').addEventListener('click', closeModal);
+      if (onBind) onBind(root);
+    }
+
+    function closeModal() {
+      const root = document.getElementById('modalRoot');
+      root.classList.add('hidden');
+      root.classList.remove('flex');
+      root.innerHTML = '';
+    }
+
+    function openConfirmModal(title, message, confirmLabel, onConfirm, destructive = false) {
+      openModal(`
+        <h3 class="text-base font-semibold">${esc(title)}</h3>
+        <p class="text-sm text-[var(--muted-foreground)] mt-1.5">${esc(message)}</p>
+        <div class="flex justify-end gap-2 mt-5">
+          <button id="mCancel" type="button" class="px-3.5 py-2 rounded-xl text-xs font-medium tint-muted cursor-pointer">Cancel</button>
+          <button id="mOk" type="button" class="px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${destructive ? 'bg-[var(--error)] text-white' : 'bg-[var(--primary)] text-[var(--primary-foreground)]'}">${esc(confirmLabel)}</button>
+        </div>
+      `, (root) => {
+        root.querySelector('#mCancel').addEventListener('click', closeModal);
+        root.querySelector('#mOk').addEventListener('click', () => { closeModal(); onConfirm(); });
+      });
+    }
+
+    // ---- Shared Icon & Chart SVG Helpers ----
+    function icon(name, size = 16) {
+      const attrs = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+      const paths = {
+        home: `<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`,
+        camera: `<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>`,
+        pill: `<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>`,
+        chart: `<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>`,
+        settings: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>`,
+        check: `<polyline points="20 6 9 17 4 12"/>`,
+        plus: `<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>`,
+        trash: `<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>`,
+        droplet: `<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>`,
+        clock: `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`,
+        sparkles: `<path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/>`,
+        alert: `<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>`,
+        search: `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>`,
+        chevL: `<polyline points="15 18 9 12 15 6"/>`,
+        chevR: `<polyline points="9 18 15 12 9 6"/>`,
+        download: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>`,
+        upload: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>`,
+        edit: `<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>`,
+        utensils: `<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>`
+      };
+      return `<svg ${attrs} aria-hidden="true">${paths[name] || ''}</svg>`;
+    }
+
+    function ringSvg(value, goal, colorVar, size = 108, stroke = 10, centerTop = '', centerSub = '') {
+      const r = (size - stroke) / 2;
+      const c = 2 * Math.PI * r;
+      const pct = goal > 0 ? Math.min(1, value / goal) : 0;
+      const offset = c * (1 - pct);
+      return `
+        <div class="relative inline-flex items-center justify-center shrink-0" style="width:${size}px;height:${size}px">
+          <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform: rotate(-90deg)">
+            <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--card-border)" stroke-width="${stroke}" />
+            <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${colorVar}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${offset}" style="transition: stroke-dashoffset 0.35s ease" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center text-center leading-tight px-1">
+            <span class="text-base sm:text-lg font-semibold tabular">${esc(centerTop)}</span>
+            <span class="text-xs text-[var(--muted-foreground)]">${esc(centerSub)}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- Image Compression ----
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read image file.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Unsupported image format.'));
+          img.onload = () => {
+            const maxDim = 680;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+              else { w = Math.round(w * maxDim / h); h = maxDim; }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.74);
+            resolve({ dataUrl, mime: 'image/jpeg' });
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // ---- Live Vision AI Analysis (Optional user API key) ----
+    async function analyzePhotoWithAI() {
+      const { aiProvider, apiKey, modelName } = state.settings;
+      if (aiProvider === 'none' || !apiKey.trim()) {
+        showToast('Add a Gemini or OpenAI API key in Settings for live photo recognition.', 'warning');
+        return;
+      }
+      if (!ui.scanPhotoUrl) {
+        showToast('Upload or select a meal photo first.', 'warning');
+        return;
+      }
+      if (ui.scanPhotoUrl.startsWith('data:image/svg+xml')) {
+        // Convert SVG sample to PNG via canvas or just load matching preset directly
+        const found = SAMPLE_MEALS.find(s => sampleSvgDataUrl(s) === ui.scanPhotoUrl);
+        if (found) {
+          applySampleMeal(found);
+          showToast('Sample meal loaded (no API credits spent).', 'success');
+          return;
+        }
+      }
+
+      ui.scanAnalyzing = true;
+      ui.scanError = '';
+      render();
+
+      const prompt = `You are a registered dietitian nutrition vision analyzer. Examine this meal photo carefully and estimate its components, realistic portion sizes, and nutritional facts.
+Return ONLY valid JSON with this exact shape:
+{
+  "mealName": "Concise meal title",
+  "mealType": "Breakfast" | "Lunch" | "Dinner" | "Snack",
+  "confidence": "high" | "medium" | "low",
+  "tip": "One short helpful nutrition note (e.g., protein or fiber observation for someone on GLP-1 therapy)",
+  "items": [
+    {
+      "name": "Food item",
+      "portion": "e.g., 5 oz cooked (140g)",
+      "calories": number,
+      "protein_g": number,
+      "carbs_g": number,
+      "fat_g": number,
+      "fiber_g": number,
+      "sugar_g": number,
+      "sodium_mg": number,
+      "sat_fat_g": number,
+      "cholesterol_mg": number,
+      "potassium_mg": number
+    }
+  ]
+}`;
+
+      try {
+        let parsed = null;
+        if (aiProvider === 'gemini') {
+          const model = (modelName || '').trim() || 'gemini-2.5-flash';
+          const base64 = ui.scanPhotoUrl.split(',')[1];
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: ui.scanPhotoMime || 'image/jpeg', data: base64 } }
+                ]
+              }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+            })
+          });
+          if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw new Error(`Gemini API error (${res.status}): ${errTxt.slice(0, 180)}`);
+          }
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          parsed = extractJson(text);
+        } else if (aiProvider === 'openai') {
+          const model = (modelName || '').trim() || 'gpt-4o-mini';
+          const res = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey.trim()}`
+            },
+            body: JSON.stringify({
+              model,
+              response_format: { type: 'json_object' },
+              temperature: 0.2,
+              messages: [{
+                role: 'user',
+                content: [
+                  { type: 'text', text: prompt },
+                  { type: 'image_url', image_url: { url: ui.scanPhotoUrl } }
+                ]
+              }]
+            })
+          });
+          if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw new Error(`OpenAI API error (${res.status}): ${errTxt.slice(0, 180)}`);
+          }
+          const data = await res.json();
+          const text = data?.choices?.[0]?.message?.content || '';
+          parsed = extractJson(text);
+        }
+
+        if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+          throw new Error('The model did not return recognizable food items. Try a clearer photo or add items below.');
+        }
+
+        ui.draftMealName = parsed.mealName || 'Analyzed Meal';
+        if (MEAL_TYPES.includes(parsed.mealType)) ui.draftMealType = parsed.mealType;
+        ui.draftConfidence = parsed.confidence || 'medium';
+        ui.draftTip = parsed.tip || '';
+        ui.draftSource = 'ai';
+        ui.draftItems = parsed.items.map(it => ({
+          name: String(it.name || 'Food item'),
+          portion: String(it.portion || '1 serving'),
+          multiplier: 1,
+          base: pickMacros(it)
+        }));
+        showToast('Meal analyzed! Review portions before saving.', 'success');
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        ui.scanError = msg.includes('Failed to fetch')
+          ? 'Network request was blocked (common in sandboxed previews). Check your internet connection and API key in Settings, or confirm items manually below.'
+          : msg;
+        showToast('Could not analyze photo automatically.', 'error');
+      } finally {
+        ui.scanAnalyzing = false;
+        render();
+      }
+    }
+
+    function extractJson(text) {
+      const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      try { return JSON.parse(cleaned); } catch (e) {
+        const m = cleaned.match(/\{[\s\S]*\}/);
+        if (m) return JSON.parse(m[0]);
+        throw new Error('Could not parse nutrition JSON from response.');
+      }
+    }
+
+    function applySampleMeal(sample) {
+      ui.scanPhotoUrl = sampleSvgDataUrl(sample);
+      ui.scanPhotoMime = 'image/svg+xml';
+      ui.draftMealName = sample.label;
+      ui.draftMealType = sample.mealType;
+      ui.draftSource = 'sample';
+      ui.draftConfidence = 'demo';
+      ui.draftTip = 'High-protein balanced meal — adjust portion multipliers below to match what you actually ate.';
+      ui.scanError = '';
+      ui.draftItems = sample.items.map(it => ({
+        name: it.name,
+        portion: it.portion,
+        multiplier: 1,
+        base: pickMacros(it)
+      }));
+    }
+
+    // ---- Navigation Render ----
+    function renderNav() {
+      const nav = document.getElementById('mainNav');
+      const items = [
+        { id: 'today', label: 'Today', icon: 'home' },
+        { id: 'scan', label: 'Scan', icon: 'camera' },
+        { id: 'pill', label: 'Pill', icon: 'pill' },
+        { id: 'trends', label: 'Trends', icon: 'chart' },
+        { id: 'settings', label: 'Settings', icon: 'settings' }
+      ];
+      nav.innerHTML = items.map(it => {
+        const active = ui.tab === it.id;
+        return `
+          <button type="button" data-tab="${it.id}" class="ring-focus inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition cursor-pointer ${
+            active ? 'tint-primary font-semibold' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--card)]'
+          }">
+            ${icon(it.icon, 15)}
+            <span>${it.label}</span>
+          </button>
+        `;
+      }).join('');
+      nav.querySelectorAll('button[data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          ui.tab = btn.dataset.tab;
+          render();
+        });
+      });
+
+      const badge = document.getElementById('headerDoseBadge');
+      if (badge) badge.textContent = `${state.settings.activeDose}`;
+
+      const banner = document.getElementById('sampleBanner');
+      if (state.isSample && !state.bannerDismissed) banner.classList.remove('hidden');
+      else banner.classList.add('hidden');
+    }
+
+    // ---- TODAY VIEW ----
+    function renderToday() {
+      const dk = ui.selectedDate;
+      const tot = totalsForDate(dk);
+      const goals = state.goals;
+      const meals = mealsForDate(dk);
+      const pill = state.pills[dk] || null;
+      const streak = pillStreak();
+      const remainingCal = Math.round(goals.calories - tot.calories);
+      const waterOz = Number(state.water[dk]) || 0;
+      const checkin = state.checkins[dk] || { appetite: 'Balanced', symptoms: ['None'], note: '' };
+      const remMs = waitRemainingMs(dk);
+
+      const pillSection = renderTodayPillCard(dk, pill, streak, remMs);
+
+      const mealGroupsHtml = MEAL_TYPES.map(type => {
+        const group = meals.filter(m => m.mealType === type);
+        const groupCals = round0(group.reduce((s, m) => s + (m.totals?.calories || 0), 0));
+        return `
+          <div class="pt-3 first:pt-0">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">${type}</h3>
+                <span class="text-xs text-[var(--muted-foreground)] tabular">${groupCals > 0 ? groupCals + ' kcal' : ''}</span>
+              </div>
+              <button type="button" data-add-meal-type="${type}" class="text-xs font-medium text-[var(--link)] hover:underline inline-flex items-center gap-1 cursor-pointer">
+                ${icon('plus', 13)} Add
+              </button>
+            </div>
+            ${group.length === 0 ? `
+              <div class="text-xs text-[var(--muted-foreground)] py-2.5 px-3 rounded-xl border border-dashed border-[var(--border)]">
+                No ${type.toLowerCase()} logged yet
+              </div>
+            ` : `
+              <div class="space-y-2">
+                ${group.map(m => renderMealRow(m, pill)).join('')}
+              </div>
+            `}
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <!-- Date Switcher -->
+        <div class="flex items-center justify-between gap-2 bg-[var(--card)] border border-[var(--border)] rounded-2xl px-3 py-2">
+          <button id="prevDayBtn" type="button" class="ring-focus p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--content)] cursor-pointer" aria-label="Previous day">${icon('chevL', 18)}</button>
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm font-semibold truncate">${esc(formatDateLabel(dk))}</span>
+            ${dk !== dateKey() ? `<button id="jumpTodayBtn" type="button" class="text-xs px-2 py-0.5 rounded-full tint-primary font-medium cursor-pointer">Today</button>` : ''}
+          </div>
+          <button id="nextDayBtn" type="button" class="ring-focus p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--content)] cursor-pointer" aria-label="Next day">${icon('chevR', 18)}</button>
+        </div>
+
+        ${pillSection}
+
+        <!-- Nutrition Summary Grid -->
+        <section class="grid grid-cols-1 md:grid-cols-5 gap-4">
+          <div class="md:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-semibold">Calories &amp; Macros</h2>
+              <span class="text-xs text-[var(--muted-foreground)] tabular">${round0(tot.calories)} / ${goals.calories} kcal</span>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center gap-5">
+              ${ringSvg(tot.calories, goals.calories, tot.calories > goals.calories * 1.08 ? 'var(--warning)' : 'var(--primary)', 116, 11, remainingCal >= 0 ? remainingCal.toLocaleString() : '+' + Math.abs(remainingCal), remainingCal >= 0 ? 'left' : 'over')}
+              <div class="w-full flex-1 space-y-2.5">
+                ${macroBar('Protein', tot.protein_g, goals.protein_g, 'g', 'var(--chart-1)', 'Priority')}
+                ${macroBar('Carbs', tot.carbs_g, goals.carbs_g, 'g', 'var(--chart-2)')}
+                ${macroBar('Fat', tot.fat_g, goals.fat_g, 'g', 'var(--chart-3)')}
+                ${macroBar('Fiber', tot.fiber_g, goals.fiber_g, 'g', 'var(--chart-4)')}
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-[var(--card-border)] text-center text-xs">
+              <div><div class="text-[var(--muted-foreground)]">Sugar</div><div class="font-semibold tabular mt-0.5">${round1(tot.sugar_g)}g</div></div>
+              <div><div class="text-[var(--muted-foreground)]">Sodium</div><div class="font-semibold tabular mt-0.5">${round0(tot.sodium_mg)} mg</div></div>
+              <div><div class="text-[var(--muted-foreground)]">Sat Fat</div><div class="font-semibold tabular mt-0.5">${round1(tot.sat_fat_g)}g</div></div>
+            </div>
+          </div>
+
+          <!-- Hydration & Quick Check-in -->
+          <div class="md:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="text-sm font-semibold inline-flex items-center gap-1.5">${icon('droplet', 15)} Hydration</h2>
+                <span class="text-xs font-medium tabular">${waterOz} / ${goals.water_oz} oz</span>
+              </div>
+              <div class="w-full h-2.5 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--chart-2) 16%, transparent)">
+                <div class="h-full rounded-full transition-all duration-300" style="width:${Math.min(100, goals.water_oz ? (waterOz / goals.water_oz * 100) : 0)}%; background: var(--chart-2)"></div>
+              </div>
+              <div class="flex items-center gap-2 mt-3">
+                <button type="button" data-water="-8" class="px-2.5 py-1.5 rounded-lg text-xs font-medium tint-muted hover:opacity-80 cursor-pointer">-8 oz</button>
+                <button type="button" data-water="8" class="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium tint-chart2 hover:opacity-90 cursor-pointer">+8 oz cup</button>
+                <button type="button" data-water="16" class="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium tint-chart2 hover:opacity-90 cursor-pointer">+16 oz bottle</button>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-2">Remember: take Wegovy pill with <strong class="text-[var(--foreground)] font-medium">≤ 4 oz plain water</strong>, then hydrate freely after ${state.settings.waitMinutes} min.</p>
+            </div>
+
+            <div class="pt-3 border-t border-[var(--card-border)]">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-semibold">Appetite</span>
+                <div class="flex gap-1">
+                  ${APPETITE_LEVELS.map(lv => `
+                    <button type="button" data-appetite="${lv}" class="px-2 py-0.5 rounded-lg text-xs cursor-pointer transition ${checkin.appetite === lv ? 'tint-primary font-medium' : 'tint-muted'}">${lv}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${SYMPTOMS.map(sym => {
+                  const active = (checkin.symptoms || ['None']).includes(sym);
+                  return `<button type="button" data-symptom="${sym}" class="px-2 py-0.5 rounded-full text-xs cursor-pointer transition ${active ? (sym === 'None' ? 'tint-success font-medium' : 'tint-warning font-medium') : 'tint-muted'}">${sym}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Daily Meal Log -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--card-border)]">
+            <div>
+              <h2 class="text-sm font-semibold">Meal Log</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">${meals.length} ${meals.length === 1 ? 'entry' : 'entries'} · Tap any meal for full nutrition facts</p>
+            </div>
+            <button id="todayScanBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium tint-primary hover:opacity-90 cursor-pointer">
+              ${icon('camera', 14)} Snap / Add Meal
+            </button>
+          </div>
+          <div class="divide-y divide-[var(--card-border)] mt-1">
+            ${mealGroupsHtml}
+          </div>
+        </section>
+      `;
+    }
+
+    function renderTodayPillCard(dk, pill, streak, remMs) {
+      const taken = pill && pill.status === 'taken';
+      const skipped = pill && pill.status === 'skipped';
+      const waitMins = Number(state.settings.waitMinutes) || 30;
+      const pctDone = taken && remMs > 0 ? Math.min(100, (1 - remMs / (waitMins * 60 * 1000)) * 100) : 100;
+
+      if (taken) {
+        return `
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl tint-success flex items-center justify-center shrink-0">${icon('check', 20)}</div>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-sm sm:text-base font-semibold">Wegovy Pill Logged · ${esc(pill.dose)}</h2>
+                    <span class="text-xs px-2 py-0.5 rounded-full tint-success font-medium tabular">${streak}d streak</span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5 tabular">
+                    Taken at <strong class="text-[var(--foreground)] font-medium">${formatTime12(pill.time)}</strong>
+                    ${remMs > 0
+                      ? ` · Wait before eating, coffee, or other meds`
+                      : ` · Wait window complete (${readyToEatTime(pill.time)})`}
+                  </p>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${remMs > 0 ? `
+                  <div class="px-3 py-1.5 rounded-xl tint-warning font-semibold text-sm tabular inline-flex items-center gap-1.5">
+                    ${icon('clock', 15)} <span id="liveTimer">${fmtCountdown(remMs)}</span>
+                  </div>
+                ` : ''}
+                <button id="editPillBtn" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-medium tint-muted hover:opacity-80 cursor-pointer">Edit</button>
+              </div>
+            </div>
+            ${remMs > 0 ? `
+              <div class="mt-3">
+                <div class="w-full h-2 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--warning) 18%, transparent)">
+                  <div id="liveTimerBar" class="h-full rounded-full transition-all duration-1000" style="width:${pctDone}%; background: var(--warning)"></div>
+                </div>
+                <div class="flex justify-between text-xs text-[var(--muted-foreground)] mt-1 tabular">
+                  <span>Empty stomach absorption window</span>
+                  <span>Ready at ${readyToEatTime(pill.time)}</span>
+                </div>
+              </div>
+            ` : ''}
+          </section>
+        `;
+      }
+
+      if (skipped) {
+        return `
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl tint-warning flex items-center justify-center shrink-0">${icon('alert', 19)}</div>
+                <div>
+                  <h2 class="text-sm sm:text-base font-semibold">Wegovy Pill Skipped · ${esc(pill.dose)}</h2>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${esc(pill.note || 'Resume with your normal single dose tomorrow morning — do not double up.')}</p>
+                </div>
+              </div>
+              <button id="undoPillBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium tint-muted hover:opacity-80 cursor-pointer">Update Status</button>
+            </div>
+          </section>
+        `;
+      }
+
+      return `
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl tint-primary flex items-center justify-center shrink-0">${icon('pill', 20)}</div>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-sm sm:text-base font-semibold">Daily Wegovy Pill · ${esc(state.settings.activeDose)}</h2>
+                  <span class="text-xs px-2 py-0.5 rounded-full tint-muted font-medium tabular">${streak}d streak</span>
+                </div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Take on an empty stomach with ≤ 4 oz plain water, swallow whole, wait ${waitMins} min before eating.</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+              <button id="logPillNowBtn" type="button" class="flex-1 sm:flex-none ring-focus inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+                ${icon('check', 15)} Log Pill Taken
+              </button>
+              <button id="skipPillBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium tint-muted hover:opacity-80 cursor-pointer">Skip</button>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function macroBar(label, val, goal, unit, colorVar, badge = '') {
+      const pct = goal > 0 ? Math.min(100, (val / goal) * 100) : 0;
+      return `
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="font-medium inline-flex items-center gap-1.5">
+              <span>${label}</span>
+              ${badge ? `<span class="text-xs px-1.5 py-0 rounded tint-chart1 font-medium">${badge}</span>` : ''}
+            </span>
+            <span class="tabular text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)] font-semibold">${round0(val)}</strong> / ${goal}${unit}</span>
+          </div>
+          <div class="w-full h-2 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--foreground) 8%, transparent)">
+            <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${colorVar}"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMealRow(m, pill) {
+      const t = m.totals || sumItemMacros(m.items);
+      const expanded = ui.expandedMealId === m.id;
+      const earlyWarning = isMealInsideWaitWindow(m, pill);
+      const srcLabel = m.source === 'ai' ? 'AI Vision' : m.source === 'sample' ? 'Sample' : m.source === 'db' ? 'Database' : 'Manual';
+      return `
+        <div class="rounded-xl border border-[var(--card-border)] bg-[var(--content)] overflow-hidden">
+          <div class="flex items-center gap-3 p-2.5 sm:p-3 cursor-pointer" data-toggle-meal="${m.id}">
+            ${m.photoUrl
+              ? `<img src="${esc(m.photoUrl)}" alt="${esc(m.name)}" class="w-12 h-12 rounded-lg object-cover shrink-0 border border-[var(--card-border)]" />`
+              : `<div class="w-12 h-12 rounded-lg tint-muted flex items-center justify-center shrink-0">${icon('utensils', 18)}</div>`
+            }
+            <div class="flex-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-sm font-medium truncate">${esc(m.name)}</span>
+                ${earlyWarning ? `<span class="text-xs px-1.5 py-0.5 rounded tint-warning font-medium">Inside wait window</span>` : ''}
+              </div>
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted-foreground)] mt-0.5 tabular">
+                <span>${formatTime12(m.time)}</span>
+                <span>·</span>
+                <span>P ${round0(t.protein_g)}g</span>
+                <span>C ${round0(t.carbs_g)}g</span>
+                <span>F ${round0(t.fat_g)}g</span>
+                <span class="hidden sm:inline">· ${srcLabel}</span>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-semibold tabular">${round0(t.calories)}</div>
+              <div class="text-xs text-[var(--muted-foreground)]">kcal</div>
+            </div>
+          </div>
+          ${expanded ? `
+            <div class="px-3 pb-3 pt-2 border-t border-[var(--card-border)] space-y-3 text-xs animate-in">
+              ${(m.items && m.items.length > 0) ? `
+                <div class="space-y-1">
+                  <div class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Breakdown</div>
+                  ${m.items.map(it => {
+                    const mult = Number(it.multiplier) || 1;
+                    const b = it.base || it;
+                    return `<div class="flex items-center justify-between gap-2 py-0.5">
+                      <span class="truncate">${esc(it.name)} <span class="text-[var(--muted-foreground)]">(${esc(it.portion)}${mult !== 1 ? ` × ${mult}` : ''})</span></span>
+                      <span class="tabular shrink-0 text-[var(--muted-foreground)]">${round0((b.calories || 0) * mult)} kcal · P ${round0((b.protein_g || 0) * mult)}g</span>
+                    </div>`;
+                  }).join('')}
+                </div>
+              ` : ''}
+              <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 p-2.5 rounded-lg bg-[var(--card)] border border-[var(--card-border)] text-center tabular">
+                <div><div class="text-[var(--muted-foreground)]">Fiber</div><div class="font-semibold">${round1(t.fiber_g)}g</div></div>
+                <div><div class="text-[var(--muted-foreground)]">Sugar</div><div class="font-semibold">${round1(t.sugar_g)}g</div></div>
+                <div><div class="text-[var(--muted-foreground)]">Sodium</div><div class="font-semibold">${round0(t.sodium_mg)}mg</div></div>
+                <div><div class="text-[var(--muted-foreground)]">Sat Fat</div><div class="font-semibold">${round1(t.sat_fat_g)}g</div></div>
+                <div><div class="text-[var(--muted-foreground)]">Chol</div><div class="font-semibold">${round0(t.cholesterol_mg)}mg</div></div>
+                <div><div class="text-[var(--muted-foreground)]">Potas</div><div class="font-semibold">${round0(t.potassium_mg)}mg</div></div>
+              </div>
+              ${m.notes ? `<p class="text-[var(--muted-foreground)] italic">${esc(m.notes)}</p>` : ''}
+              <div class="flex items-center justify-end gap-2">
+                <button type="button" data-duplicate-meal="${m.id}" class="px-2.5 py-1.5 rounded-lg tint-muted hover:opacity-80 font-medium cursor-pointer">Log Again Today</button>
+                <button type="button" data-delete-meal="${m.id}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg tint-error hover:opacity-80 font-medium cursor-pointer">${icon('trash', 13)} Delete</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // ---- SCAN / LOG MEAL VIEW ----
+    function renderScan() {
+      const hasAiKey = state.settings.aiProvider !== 'none' && Boolean(state.settings.apiKey.trim());
+      const draftTotals = sumItemMacros(ui.draftItems);
+      const q = ui.scanSearch.trim().toLowerCase();
+      const filteredFoods = q
+        ? FOOD_DB.filter(f => f.name.toLowerCase().includes(q) || f.tags.some(t => t.includes(q)))
+        : FOOD_DB.slice(0, 12);
+
+      // Recent unique meal names for 1-tap re-log
+      const seen = new Set();
+      const recents = [];
+      for (const m of [...state.meals].reverse()) {
+        if (!seen.has(m.name)) { seen.add(m.name); recents.push(m); }
+        if (recents.length >= 6) break;
+      }
+
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+          <!-- Left: Photo Capture / Search / Manual -->
+          <div class="lg:col-span-3 space-y-4">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+              <!-- Mode switcher -->
+              <div class="flex items-center gap-1.5 mb-4 overflow-x-auto no-scrollbar">
+                ${[
+                  { id: 'photo', label: 'Photo Scan', icon: 'camera' },
+                  { id: 'search', label: 'Food Database', icon: 'search' },
+                  { id: 'manual', label: 'Custom Entry', icon: 'edit' }
+                ].map(md => `
+                  <button type="button" data-scan-mode="${md.id}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer ${ui.scanMode === md.id ? 'tint-primary font-semibold' : 'tint-muted'}">
+                    ${icon(md.icon, 14)} ${md.label}
+                  </button>
+                `).join('')}
+              </div>
+
+              ${ui.scanMode === 'photo' ? `
+                <!-- AI Key Honesty Banner -->
+                <div class="mb-4 p-3 rounded-xl border text-xs flex items-start gap-2.5 ${hasAiKey ? 'tint-success border-[var(--success)]' : 'tint-primary border-[var(--border)]'}">
+                  <div class="mt-0.5 shrink-0">${icon(hasAiKey ? 'sparkles' : 'camera', 15)}</div>
+                  <div class="flex-1 min-w-0">
+                    ${hasAiKey
+                      ? `<strong>Live AI Vision Ready</strong> (${esc(state.settings.aiProvider === 'gemini' ? 'Google Gemini' : 'OpenAI')}). Snap or upload a meal photo and click Analyze for automatic macros &amp; nutrition facts.`
+                      : `<strong>Offline Preview Mode:</strong> You can snap/upload any meal photo right now, test sample detections below, or build from the food database. For <em>real automatic photo-to-macro recognition</em>, paste a Gemini or OpenAI API key in <button type="button" id="goSettingsForAi" class="underline font-semibold cursor-pointer">Settings</button>.`
+                    }
+                  </div>
+                </div>
+
+                <!-- Dropzone / Preview -->
+                <div id="photoDropzone" class="rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--content)] p-4 sm:p-6 text-center transition">
+                  ${ui.scanPhotoUrl ? `
+                    <div class="space-y-3">
+                      <img src="${esc(ui.scanPhotoUrl)}" alt="Meal preview" class="max-h-64 mx-auto rounded-xl object-cover border border-[var(--card-border)]" />
+                      <div class="flex flex-wrap items-center justify-center gap-2">
+                        <button id="analyzePhotoBtn" type="button" ${ui.scanAnalyzing ? 'disabled' : ''} class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-60 cursor-pointer">
+                          ${ui.scanAnalyzing ? `<span class="spinner"></span> Analyzing meal...` : `${icon('sparkles', 15)} ${hasAiKey ? 'Analyze Photo with AI' : 'Load Demo / Confirm Items'}`}
+                        </button>
+                        <button id="clearPhotoBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium tint-muted hover:opacity-80 cursor-pointer">Clear Photo</button>
+                      </div>
+                    </div>
+                  ` : `
+                    <div class="space-y-3 py-2">
+                      <div class="w-12 h-12 rounded-2xl tint-primary flex items-center justify-center mx-auto">${icon('camera', 24)}</div>
+                      <div>
+                        <p class="text-sm font-medium">Take a picture of your meal</p>
+                        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Drag &amp; drop an image here, open your camera, or choose from your library</p>
+                      </div>
+                      <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+                          ${icon('camera', 14)} Take Photo
+                          <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium tint-muted hover:opacity-80 cursor-pointer">
+                          ${icon('upload', 14)} Upload Image
+                          <input id="uploadInput" type="file" accept="image/*" class="hidden" />
+                        </label>
+                      </div>
+                    </div>
+                  `}
+                </div>
+
+                ${ui.scanError ? `
+                  <div class="mt-3 p-3 rounded-xl tint-error border border-[var(--error)] text-xs">${esc(ui.scanError)}</div>
+                ` : ''}
+
+                <!-- Sample Meals Strip -->
+                <div class="mt-4">
+                  <div class="text-xs font-medium text-[var(--muted-foreground)] mb-2">Or test with a sample meal photo:</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    ${SAMPLE_MEALS.map(s => `
+                      <button type="button" data-sample-meal="${s.id}" class="flex sm:flex-col items-center sm:items-stretch gap-2.5 p-2 rounded-xl border border-[var(--card-border)] bg-[var(--content)] hover:border-[var(--primary)] text-left transition cursor-pointer">
+                        <img src="${esc(sampleSvgDataUrl(s))}" alt="${esc(s.label)}" class="w-16 h-11 sm:w-full sm:h-20 rounded-lg object-cover shrink-0" />
+                        <div class="min-w-0">
+                          <div class="text-xs font-semibold truncate">${esc(s.label)}</div>
+                          <div class="text-xs text-[var(--muted-foreground)] truncate">${s.mealType}</div>
+                        </div>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ui.scanMode === 'search' ? `
+                <div class="space-y-3">
+                  <div class="relative">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]">${icon('search', 15)}</span>
+                    <input id="foodSearchInput" type="text" value="${esc(ui.scanSearch)}" placeholder="Search foods (e.g. salmon, protein, eggs, fiber)..." class="w-full pl-9 pr-3 py-2 rounded-xl text-sm" />
+                  </div>
+                  ${recents.length > 0 && !q ? `
+                    <div>
+                      <div class="text-xs font-medium text-[var(--muted-foreground)] mb-1.5">Recent Meals</div>
+                      <div class="flex flex-wrap gap-1.5">
+                        ${recents.map(r => `
+                          <button type="button" data-recent-meal="${r.id}" class="px-2.5 py-1 rounded-full text-xs tint-muted hover:opacity-80 cursor-pointer">+ ${esc(r.name)}</button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                  <div class="divide-y divide-[var(--card-border)] max-h-96 overflow-y-auto pr-1">
+                    ${filteredFoods.length === 0 ? `<p class="text-xs text-[var(--muted-foreground)] py-4 text-center">No matches for "${esc(ui.scanSearch)}". Try Custom Entry.</p>` : filteredFoods.map(f => `
+                      <div class="py-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="text-sm font-medium truncate">${esc(f.name)}</div>
+                          <div class="text-xs text-[var(--muted-foreground)] tabular">${esc(f.portion)} · ${f.calories} kcal · P ${f.protein_g}g · C ${f.carbs_g}g · F ${f.fat_g}g</div>
+                        </div>
+                        <button type="button" data-add-db="${f.id}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium tint-primary hover:opacity-90 cursor-pointer">${icon('plus', 13)} Add</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : `
+                <form id="customItemForm" class="space-y-3 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label class="block">
+                      <span class="text-[var(--muted-foreground)] font-medium">Food Name *</span>
+                      <input name="name" type="text" required placeholder="e.g., Homemade Turkey Chili" class="w-full mt-1 px-3 py-2 rounded-xl text-sm" />
+                    </label>
+                    <label class="block">
+                      <span class="text-[var(--muted-foreground)] font-medium">Serving Size</span>
+                      <input name="portion" type="text" placeholder="e.g., 1.5 cups" value="1 serving" class="w-full mt-1 px-3 py-2 rounded-xl text-sm" />
+                    </label>
+                  </div>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Calories *</span><input name="calories" type="number" step="1" min="0" required class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Protein (g)</span><input name="protein_g" type="number" step="0.1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Carbs (g)</span><input name="carbs_g" type="number" step="0.1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Fat (g)</span><input name="fat_g" type="number" step="0.1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Fiber (g)</span><input name="fiber_g" type="number" step="0.1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Sugar (g)</span><input name="sugar_g" type="number" step="0.1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Sodium (mg)</span><input name="sodium_mg" type="number" step="1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                    <label class="block"><span class="text-[var(--muted-foreground)]">Sat Fat (g)</span><input name="sat_fat_g" type="number" step="0.1" min="0" value="0" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" /></label>
+                  </div>
+                  <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">${icon('plus', 14)} Add to Meal Draft</button>
+                </form>
+              `}
+            </div>
+          </div>
+
+          <!-- Right: Live Nutrition Facts & Save Panel -->
+          <div class="lg:col-span-2">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold">Meal Draft &amp; Nutrition Facts</h2>
+                ${ui.draftConfidence ? `<span class="text-xs px-2 py-0.5 rounded-full ${ui.draftSource === 'ai' ? 'tint-success' : 'tint-muted'} font-medium capitalize">${ui.draftSource === 'ai' ? 'AI ' + esc(ui.draftConfidence) : 'Demo Estimate'}</span>` : ''}
+              </div>
+
+              <div class="grid grid-cols-1 gap-2.5 text-xs">
+                <label class="block">
+                  <span class="text-[var(--muted-foreground)] font-medium">Meal Name</span>
+                  <input id="draftNameInput" type="text" value="${esc(ui.draftMealName)}" placeholder="e.g., Salmon & Rice Bowl" class="w-full mt-1 px-3 py-2 rounded-xl text-sm" />
+                </label>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="block">
+                    <span class="text-[var(--muted-foreground)] font-medium">Category</span>
+                    <select id="draftTypeSelect" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm">
+                      ${MEAL_TYPES.map(t => `<option value="${t}" ${ui.draftMealType === t ? 'selected' : ''}>${t}</option>`).join('')}
+                    </select>
+                  </label>
+                  <label class="block">
+                    <span class="text-[var(--muted-foreground)] font-medium">Time</span>
+                    <input id="draftTimeInput" type="time" value="${esc(ui.draftTime)}" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" />
+                  </label>
+                </div>
+              </div>
+
+              ${ui.draftTip ? `<div class="text-xs p-2.5 rounded-xl tint-chart1">${esc(ui.draftTip)}</div>` : ''}
+
+              <!-- Draft Items with Portion Multipliers -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-[var(--muted-foreground)] uppercase tracking-wide">Detected / Added Items (${ui.draftItems.length})</span>
+                  ${ui.draftItems.length > 0 ? `<button id="clearDraftBtn" type="button" class="text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer">Clear</button>` : ''}
+                </div>
+                ${ui.draftItems.length === 0 ? `
+                  <div class="text-xs text-[var(--muted-foreground)] py-5 px-3 text-center rounded-xl border border-dashed border-[var(--border)]">
+                    Add items via photo scan, sample meals, food search, or custom entry.
+                  </div>
+                ` : `
+                  <div class="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                    ${ui.draftItems.map((it, idx) => {
+                      const mult = Number(it.multiplier) || 1;
+                      const cals = round0((it.base.calories || 0) * mult);
+                      return `
+                        <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--card-border)] space-y-1.5 text-xs">
+                          <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <div class="font-medium truncate">${esc(it.name)}</div>
+                              <div class="text-[var(--muted-foreground)] tabular">${esc(it.portion)} · ${cals} kcal · P ${round1((it.base.protein_g || 0) * mult)}g</div>
+                            </div>
+                            <button type="button" data-remove-draft="${idx}" class="text-[var(--muted-foreground)] hover:text-[var(--error)] p-1 cursor-pointer" aria-label="Remove item">${icon('trash', 13)}</button>
+                          </div>
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[var(--muted-foreground)]">Portion:</span>
+                            ${[0.5, 0.75, 1, 1.25, 1.5, 2].map(m => `
+                              <button type="button" data-mult-idx="${idx}" data-mult-val="${m}" class="px-1.5 py-0.5 rounded tabular cursor-pointer ${mult === m ? 'tint-primary font-semibold' : 'tint-muted'}">${m}×</button>
+                            `).join('')}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
+              </div>
+
+              <!-- Live Totals Label -->
+              <div class="p-3.5 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
+                <div class="flex items-baseline justify-between border-b-2 border-[var(--foreground)] pb-1.5">
+                  <span class="text-sm font-bold">Nutrition Facts</span>
+                  <span class="text-xl font-bold tabular">${round0(draftTotals.calories)} <span class="text-xs font-medium text-[var(--muted-foreground)]">kcal</span></span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center py-1 tabular">
+                  <div class="p-1.5 rounded-lg tint-chart1"><div class="text-xs">Protein</div><div class="text-sm font-bold">${round1(draftTotals.protein_g)}g</div></div>
+                  <div class="p-1.5 rounded-lg tint-chart2"><div class="text-xs">Carbs</div><div class="text-sm font-bold">${round1(draftTotals.carbs_g)}g</div></div>
+                  <div class="p-1.5 rounded-lg tint-chart3"><div class="text-xs">Fat</div><div class="text-sm font-bold">${round1(draftTotals.fat_g)}g</div></div>
+                </div>
+                <div class="space-y-1 text-xs pt-1 border-t border-[var(--card-border)] tabular">
+                  <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Dietary Fiber</span><span>${round1(draftTotals.fiber_g)} g</span></div>
+                  <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Total Sugars</span><span>${round1(draftTotals.sugar_g)} g</span></div>
+                  <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Saturated Fat</span><span>${round1(draftTotals.sat_fat_g)} g</span></div>
+                  <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Sodium</span><span>${round0(draftTotals.sodium_mg)} mg</span></div>
+                  <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Cholesterol</span><span>${round0(draftTotals.cholesterol_mg)} mg</span></div>
+                  <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Potassium</span><span>${round0(draftTotals.potassium_mg)} mg</span></div>
+                </div>
+              </div>
+
+              ${ui.scanPhotoUrl ? `
+                <label class="flex items-center gap-2 text-xs text-[var(--muted-foreground)] cursor-pointer">
+                  <input id="attachPhotoChk" type="checkbox" ${ui.draftAttachPhoto ? 'checked' : ''} class="accent-[var(--primary)]" />
+                  <span>Attach meal photo thumbnail to log</span>
+                </label>
+              ` : ''}
+
+              <button id="saveMealDraftBtn" type="button" ${ui.draftItems.length === 0 ? 'disabled' : ''} class="w-full py-2.5 rounded-xl text-sm font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                Save to ${esc(formatDateLabel(ui.selectedDate).split(' · ')[0])} Log
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- WEGOVY PILL VIEW ----
+    function renderPillView() {
+      const today = dateKey();
+      const todayPill = state.pills[today] || null;
+      const streak = pillStreak();
+      const remMs = waitRemainingMs(today);
+      const activeIdx = DOSES.indexOf(state.settings.activeDose);
+      const doseDays = daysOnCurrentDose();
+
+      // 30-day adherence stats
+      let taken30 = 0, logged30 = 0;
+      for (let i = 0; i < 30; i++) {
+        const p = state.pills[addDays(today, -i)];
+        if (p) { logged30++; if (p.status === 'taken') taken30++; }
+      }
+      const adhPct = logged30 > 0 ? Math.round((taken30 / logged30) * 100) : 0;
+
+      // Calendar Grid
+      const ref = new Date();
+      ref.setDate(1);
+      ref.setMonth(ref.getMonth() + ui.calMonthOffset);
+      const year = ref.getFullYear();
+      const month = ref.getMonth();
+      const monthLabel = ref.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const firstWeekday = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      let calCells = '';
+      for (let b = 0; b < firstWeekday; b++) calCells += `<div class="h-10"></div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dk = `${year}-${pad(month + 1)}-${pad(d)}`;
+        const rec = state.pills[dk];
+        const isToday = dk === today;
+        const meals = mealsForDate(dk);
+        const earlyAte = rec && rec.status === 'taken' && meals.some(m => isMealInsideWaitWindow(m, rec));
+        let cls = 'bg-[var(--content)] text-[var(--muted-foreground)]';
+        let dot = '';
+        if (rec && rec.status === 'taken') {
+          cls = earlyAte ? 'tint-warning font-semibold' : 'tint-success font-semibold';
+          dot = earlyAte ? '!' : '✓';
+        } else if (rec && rec.status === 'skipped') {
+          cls = 'tint-error font-semibold';
+          dot = '×';
+        }
+        calCells += `
+          <button type="button" data-cal-day="${dk}" class="h-11 rounded-xl flex flex-col items-center justify-center text-xs transition hover:opacity-85 cursor-pointer ${cls} ${isToday ? 'ring-2 ring-[var(--primary)]' : ''}">
+            <span class="tabular leading-none">${d}</span>
+            <span class="text-xs leading-none mt-0.5">${dot}</span>
+          </button>
+        `;
+      }
+
+      // Recent dose history
+      const histKeys = Object.keys(state.pills).sort((a, b) => b.localeCompare(a)).slice(0, 10);
+
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+          <div class="lg:col-span-3 space-y-4">
+            <!-- Today's Dose & Absorption Checklist -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-semibold">Today's Oral Wegovy Dose</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">${esc(state.settings.activeDose)} once-daily tablet · Day ${doseDays} at this strength</p>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                  <span class="px-2.5 py-1 rounded-full tint-success font-semibold tabular">${streak}d streak</span>
+                  <span class="px-2.5 py-1 rounded-full tint-primary font-semibold tabular">${adhPct}% adh</span>
+                </div>
+              </div>
+
+              ${renderTodayPillCard(today, todayPill, streak, remMs)}
+
+              <!-- Dosing Checklist -->
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                ${[
+                  { k: 'emptyStomach', label: 'Empty stomach' },
+                  { k: 'waterOk', label: '≤ 4 oz water' },
+                  { k: 'swallowedWhole', label: 'Swallowed whole' },
+                  { k: 'waited30', label: `Waited ${state.settings.waitMinutes} min` }
+                ].map(chk => {
+                  const checked = todayPill && todayPill[chk.k];
+                  return `
+                    <button type="button" data-pill-check="${chk.k}" class="p-2.5 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer ${checked ? 'tint-success border-[var(--success)] font-medium' : 'bg-[var(--content)] border-[var(--card-border)] text-[var(--muted-foreground)]'}">
+                      <span class="w-4 h-4 rounded flex items-center justify-center border border-current shrink-0">${checked ? icon('check', 11) : ''}</span>
+                      <span class="truncate">${chk.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Dose Escalation Roadmap -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 class="text-sm font-semibold">Dose Escalation Schedule</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">FDA oral Wegovy strengths increase ~every 30 days as tolerated. Confirm any change with your prescriber.</p>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                ${DOSES.map((d, idx) => {
+                  const isActive = d === state.settings.activeDose;
+                  const isPast = idx < activeIdx;
+                  const stage = idx === 0 ? 'Starter' : idx === 3 ? 'Maintenance' : `Step ${idx + 1}`;
+                  return `
+                    <button type="button" data-set-dose="${d}" class="p-3 rounded-xl border text-left transition cursor-pointer ${
+                      isActive ? 'tint-primary border-[var(--primary)]' : isPast ? 'tint-success border-[var(--border)]' : 'bg-[var(--content)] border-[var(--card-border)] hover:border-[var(--border)]'
+                    }">
+                      <div class="text-xs opacity-80">${stage}</div>
+                      <div class="text-base font-bold tabular mt-0.5">${d}</div>
+                      <div class="text-xs mt-1 font-medium">${isActive ? 'Current' : isPast ? 'Completed' : 'Upcoming'}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Dose History Table -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+              <h2 class="text-sm font-semibold mb-3">Recent Dose History</h2>
+              ${histKeys.length === 0 ? `<p class="text-xs text-[var(--muted-foreground)]">No doses logged yet.</p>` : `
+                <div class="overflow-x-auto">
+                  <table class="w-full text-xs text-left">
+                    <thead class="text-[var(--muted-foreground)] border-b border-[var(--card-border)]">
+                      <tr>
+                        <th class="py-2 pr-3 font-medium">Date</th>
+                        <th class="py-2 pr-3 font-medium">Status</th>
+                        <th class="py-2 pr-3 font-medium">Dose</th>
+                        <th class="py-2 pr-3 font-medium">Time</th>
+                        <th class="py-2 font-medium">Symptoms</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--card-border)] tabular">
+                      ${histKeys.map(k => {
+                        const p = state.pills[k];
+                        const ci = state.checkins[k];
+                        const symText = ci && ci.symptoms ? ci.symptoms.join(', ') : '—';
+                        return `
+                          <tr class="hover:bg-[var(--content)] cursor-pointer" data-cal-day="${k}">
+                            <td class="py-2.5 pr-3 whitespace-nowrap">${esc(formatDateLabel(k).split(' · ')[0] === 'Today' ? 'Today' : k.slice(5))}</td>
+                            <td class="py-2.5 pr-3">
+                              <span class="px-2 py-0.5 rounded-full font-medium ${p.status === 'taken' ? 'tint-success' : 'tint-error'}">${p.status === 'taken' ? 'Taken' : 'Skipped'}</span>
+                            </td>
+                            <td class="py-2.5 pr-3">${esc(p.dose)}</td>
+                            <td class="py-2.5 pr-3 whitespace-nowrap">${p.time ? formatTime12(p.time) : '—'}</td>
+                            <td class="py-2.5 text-[var(--muted-foreground)] truncate max-w-[140px]">${esc(symText)}</td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `}
+            </div>
+          </div>
+
+          <!-- Right: Adherence Calendar & Label Tips -->
+          <div class="lg:col-span-2 space-y-4">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center justify-between mb-3">
+                <button id="calPrevBtn" type="button" class="p-1.5 rounded-lg tint-muted cursor-pointer" aria-label="Previous month">${icon('chevL', 15)}</button>
+                <h2 class="text-sm font-semibold">${esc(monthLabel)}</h2>
+                <button id="calNextBtn" type="button" class="p-1.5 rounded-lg tint-muted cursor-pointer" aria-label="Next month">${icon('chevR', 15)}</button>
+              </div>
+              <div class="grid grid-cols-7 gap-1 text-center text-xs text-[var(--muted-foreground)] mb-1.5">
+                <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+              </div>
+              <div class="grid grid-cols-7 gap-1">${calCells}</div>
+              <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)] mt-3 pt-3 border-t border-[var(--card-border)]">
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[var(--success)]"></span> Taken</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[var(--warning)]"></span> Ate early</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[var(--error)]"></span> Skipped</span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-2">Tap any day to log, backfill, or edit its pill record.</p>
+            </div>
+
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-2.5 text-xs">
+              <h2 class="text-sm font-semibold">Morning Routine Reminders</h2>
+              <ul class="space-y-1.5 text-[var(--muted-foreground)] list-disc pl-4">
+                <li>Take 1 tablet upon waking on an <strong class="text-[var(--foreground)] font-medium">empty stomach</strong> with up to <strong class="text-[var(--foreground)] font-medium">4 oz plain water</strong>.</li>
+                <li>Swallow whole — do not split, crush, or chew.</li>
+                <li>Wait at least <strong class="text-[var(--foreground)] font-medium">30 minutes</strong> before food, coffee, drinks, or other oral medications.</li>
+                <li>Missed a dose? Skip it and resume your single scheduled dose the next morning. Never take two in one day.</li>
+              </ul>
+              <p class="text-xs text-[var(--muted-foreground)] pt-2 border-t border-[var(--card-border)]">For tracking only — not medical advice. Always follow your prescriber's directions and Medication Guide.</p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- TRENDS VIEW ----
+    function renderTrends() {
+      const n = ui.trendsRange;
+      const today = dateKey();
+      const days = [];
+      for (let i = n - 1; i >= 0; i--) {
+        const dk = addDays(today, -i);
+        const tot = totalsForDate(dk);
+        const p = state.pills[dk];
+        const ci = state.checkins[dk];
+        days.push({
+          dk,
+          label: dk.slice(5),
+          calories: tot.calories,
+          protein_g: tot.protein_g,
+          carbs_g: tot.carbs_g,
+          fat_g: tot.fat_g,
+          water: Number(state.water[dk]) || 0,
+          pill: p ? p.status : null,
+          symptoms: ci && Array.isArray(ci.symptoms) ? ci.symptoms : []
+        });
+      }
+
+      const loggedCalDays = days.filter(d => d.calories > 0);
+      const avgCal = loggedCalDays.length ? Math.round(loggedCalDays.reduce((s, d) => s + d.calories, 0) / loggedCalDays.length) : 0;
+      const avgPro = loggedCalDays.length ? Math.round(loggedCalDays.reduce((s, d) => s + d.protein_g, 0) / loggedCalDays.length) : 0;
+      const waterDays = days.filter(d => d.water > 0);
+      const avgWater = waterDays.length ? Math.round(waterDays.reduce((s, d) => s + d.water, 0) / waterDays.length) : 0;
+      const pillLogged = days.filter(d => d.pill !== null);
+      const pillTaken = days.filter(d => d.pill === 'taken').length;
+      const adh = pillLogged.length ? Math.round((pillTaken / pillLogged.length) * 100) : 0;
+
+      // Macro split over period
+      const sumP = days.reduce((s, d) => s + d.protein_g * 4, 0);
+      const sumC = days.reduce((s, d) => s + d.carbs_g * 4, 0);
+      const sumF = days.reduce((s, d) => s + d.fat_g * 9, 0);
+      const sumMacroCal = sumP + sumC + sumF;
+      const pctP = sumMacroCal ? Math.round(sumP / sumMacroCal * 100) : 0;
+      const pctC = sumMacroCal ? Math.round(sumC / sumMacroCal * 100) : 0;
+      const pctF = sumMacroCal ? Math.max(0, 100 - pctP - pctC) : 0;
+
+      // Symptom counts
+      const symCounts = {};
+      days.forEach(d => d.symptoms.forEach(s => { if (s !== 'None') symCounts[s] = (symCounts[s] || 0) + 1; }));
+      const symEntries = Object.entries(symCounts).sort((a, b) => b[1] - a[1]);
+
+      // Weight entries
+      const wSorted = [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
+      const latestW = wSorted.length ? wSorted[wSorted.length - 1].weight : null;
+      const firstW = wSorted.length ? wSorted[0].weight : null;
+      const deltaW = (latestW !== null && firstW !== null && wSorted.length > 1) ? round1(latestW - firstW) : null;
+
+      return `
+        <!-- Range Switcher -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-semibold">Nutrition &amp; Adherence Trends</h2>
+          <div class="flex gap-1 bg-[var(--card)] border border-[var(--border)] p-1 rounded-xl">
+            ${[7, 14, 30].map(r => `
+              <button type="button" data-range="${r}" class="px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${ui.trendsRange === r ? 'tint-primary font-semibold' : 'text-[var(--muted-foreground)]'}">${r} Days</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- KPIs -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          ${kpiCard('Avg Calories', avgCal.toLocaleString(), `Goal ${state.goals.calories}`, 'var(--primary)')}
+          ${kpiCard('Avg Protein', `${avgPro}g`, `Goal ${state.goals.protein_g}g`, 'var(--chart-1)')}
+          ${kpiCard('Pill Adherence', `${adh}%`, `${pillTaken}/${pillLogged.length || n} logged`, 'var(--success)')}
+          ${kpiCard('Avg Water', `${avgWater} oz`, `Goal ${state.goals.water_oz} oz`, 'var(--chart-2)')}
+        </div>
+
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-semibold">Daily Calories vs Goal</h3>
+              <span class="text-xs text-[var(--muted-foreground)] tabular">Goal: ${state.goals.calories}</span>
+            </div>
+            ${renderBarChartSvg(days, 'calories', state.goals.calories, 'var(--primary)', 'kcal')}
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-semibold">Daily Protein Intake</h3>
+              <span class="text-xs text-[var(--muted-foreground)] tabular">Goal: ${state.goals.protein_g}g</span>
+            </div>
+            ${renderBarChartSvg(days, 'protein_g', state.goals.protein_g, 'var(--chart-1)', 'g')}
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <h3 class="text-sm font-semibold mb-3">Average Macro Split</h3>
+            <div class="flex flex-col sm:flex-row items-center gap-5">
+              ${renderMacroDonut(pctP, pctC, pctF)}
+              <div class="space-y-2 text-xs flex-1 w-full tabular">
+                <div class="flex items-center justify-between"><span class="inline-flex items-center gap-2"><span class="w-3 h-3 rounded-sm" style="background:var(--chart-1)"></span>Protein</span><span class="font-semibold">${pctP}%</span></div>
+                <div class="flex items-center justify-between"><span class="inline-flex items-center gap-2"><span class="w-3 h-3 rounded-sm" style="background:var(--chart-2)"></span>Carbs</span><span class="font-semibold">${pctC}%</span></div>
+                <div class="flex items-center justify-between"><span class="inline-flex items-center gap-2"><span class="w-3 h-3 rounded-sm" style="background:var(--chart-3)"></span>Fat</span><span class="font-semibold">${pctF}%</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+            <h3 class="text-sm font-semibold mb-3">Logged Side Effects (${n}d)</h3>
+            ${symEntries.length === 0 ? `<p class="text-xs text-[var(--muted-foreground)] py-6 text-center">No side effects logged in this window — nice and steady.</p>` : `
+              <div class="space-y-2.5 text-xs">
+                ${symEntries.map(([name, count]) => `
+                  <div>
+                    <div class="flex justify-between mb-1"><span>${esc(name)}</span><span class="tabular text-[var(--muted-foreground)]">${count} ${count === 1 ? 'day' : 'days'}</span></div>
+                    <div class="w-full h-2 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--warning) 15%, transparent)">
+                      <div class="h-full rounded-full" style="width:${Math.min(100, count / Math.max(1, n) * 200)}%; background: var(--warning)"></div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+
+        <!-- Optional Weight Log -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h3 class="text-sm font-semibold">Weight Check-In</h3>
+              <p class="text-xs text-[var(--muted-foreground)] tabular">
+                ${latestW !== null ? `Latest: ${latestW} ${state.settings.weightUnit}${deltaW !== null ? ` (${deltaW > 0 ? '+' : ''}${deltaW} ${state.settings.weightUnit} total)` : ''}` : 'Track optional weigh-ins alongside your nutrition and pill adherence.'}
+              </p>
+            </div>
+            <form id="weightForm" class="flex items-center gap-2">
+              <input id="weightValInput" type="number" step="0.1" min="40" max="700" placeholder="${state.settings.weightUnit}" class="w-24 px-2.5 py-1.5 rounded-xl text-xs tabular" required />
+              <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-medium tint-primary cursor-pointer">Log</button>
+            </form>
+          </div>
+          ${wSorted.length >= 2 ? renderWeightLineSvg(wSorted, state.settings.weightUnit) : `<p class="text-xs text-[var(--muted-foreground)]">Add at least two entries to plot your trend line.</p>`}
+        </div>
+      `;
+    }
+
+    function kpiCard(label, val, sub, colorVar) {
+      return `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4">
+          <div class="text-xs text-[var(--muted-foreground)]">${label}</div>
+          <div class="text-xl sm:text-2xl font-bold tabular mt-1" style="color:${colorVar}">${esc(val)}</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-0.5 tabular">${esc(sub)}</div>
+        </div>
+      `;
+    }
+
+    function renderBarChartSvg(days, key, goalVal, colorVar, unit) {
+      const W = 520, H = 190, padL = 42, padR = 12, padT = 16, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const maxVal = Math.max(goalVal * 1.15, ...days.map(d => d[key] || 0), 10);
+      const step = plotW / days.length;
+      const barW = Math.max(4, Math.min(26, step * 0.66));
+      const goalY = padT + plotH - (goalVal / maxVal) * plotH;
+      const labelEvery = days.length > 20 ? 5 : days.length > 10 ? 2 : 1;
+
+      const bars = days.map((d, i) => {
+        const val = d[key] || 0;
+        const h = (val / maxVal) * plotH;
+        const x = padL + i * step + (step - barW) / 2;
+        const y = padT + plotH - h;
+        const lbl = (i % labelEvery === 0 || i === days.length - 1)
+          ? `<text x="${x + barW / 2}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">${d.label}</text>` : '';
+        return `
+          <g>
+            <title>${d.dk}: ${Math.round(val)} ${unit}</title>
+            <rect x="${x}" y="${y}" width="${barW}" height="${Math.max(val > 0 ? 2 : 0, h)}" rx="4" fill="${colorVar}" opacity="${val > 0 ? 0.88 : 0.15}" />
+            ${lbl}
+          </g>
+        `;
+      }).join('');
+
+      return `
+        <div class="w-full overflow-x-auto">
+          <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[300px] h-auto" role="img" aria-label="${key} chart">
+            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border)" stroke-width="1"/>
+            <line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="4 4"/>
+            <text x="${padL - 6}" y="${padT + 8}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">${Math.round(maxVal)}</text>
+            <text x="${padL - 6}" y="${goalY + 4}" text-anchor="end" font-size="12" fill="var(--foreground)">${Math.round(goalVal)}</text>
+            <text x="${padL - 6}" y="${padT + plotH + 4}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">0</text>
+            ${bars}
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderMacroDonut(p, c, f) {
+      const r = 46, cx = 60, cy = 60, circ = 2 * Math.PI * r;
+      const segs = [
+        { pct: p, color: 'var(--chart-1)' },
+        { pct: c, color: 'var(--chart-2)' },
+        { pct: f, color: 'var(--chart-3)' }
+      ];
+      let off = 0;
+      const circles = segs.map(s => {
+        const len = circ * (s.pct / 100);
+        const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="16" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-off}" />`;
+        off += len;
+        return el;
+      }).join('');
+      return `
+        <svg width="120" height="120" viewBox="0 0 120 120" class="shrink-0" style="transform: rotate(-90deg)" aria-label="Macro split donut">
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--card-border)" stroke-width="16" />
+          ${circles}
+        </svg>
+      `;
+    }
+
+    function renderWeightLineSvg(points, unit) {
+      const W = 680, H = 170, padL = 48, padR = 20, padT = 18, padB = 28;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const vals = points.map(p => p.weight);
+      const minV = Math.floor(Math.min(...vals) - 1);
+      const maxV = Math.ceil(Math.max(...vals) + 1);
+      const range = Math.max(1, maxV - minV);
+      const coords = points.map((p, i) => ({
+        x: padL + (i / (points.length - 1)) * plotW,
+        y: padT + plotH - ((p.weight - minV) / range) * plotH,
+        ...p
+      }));
+      const line = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+      const dots = coords.map(c => `<circle cx="${c.x}" cy="${c.y}" r="4" fill="var(--chart-4)" stroke="var(--card)" stroke-width="2"><title>${c.date}: ${c.weight} ${unit}</title></circle>`).join('');
+      return `
+        <div class="w-full overflow-x-auto">
+          <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[320px] h-auto" role="img" aria-label="Weight trend line">
+            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border)" />
+            <text x="${padL - 8}" y="${padT + 6}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">${maxV}</text>
+            <text x="${padL - 8}" y="${padT + plotH + 4}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">${minV}</text>
+            <text x="${padL}" y="${H - 6}" text-anchor="start" font-size="12" fill="var(--muted-foreground)">${coords[0].date.slice(5)}</text>
+            <text x="${W - padR}" y="${H - 6}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">${coords[coords.length - 1].date.slice(5)}</text>
+            <path d="${line}" fill="none" stroke="var(--chart-4)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+            ${dots}
+          </svg>
+        </div>
+      `;
+    }
+
+    // ---- SETTINGS VIEW ----
+    function renderSettings() {
+      const g = state.goals;
+      const s = state.settings;
+      const defModel = s.aiProvider === 'gemini' ? 'gemini-2.5-flash' : s.aiProvider === 'openai' ? 'gpt-4o-mini' : '';
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- Nutrition Goals -->
+          <form id="goalsForm" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+            <h2 class="text-sm font-semibold">Daily Nutrition Goals</h2>
+            <p class="text-[var(--muted-foreground)]">On GLP-1 therapy, keeping protein and fiber high helps preserve muscle and support digestion.</p>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block"><span class="text-[var(--muted-foreground)]">Calories (kcal)</span><input name="calories" type="number" min="800" max="6000" value="${g.calories}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" /></label>
+              <label class="block"><span class="text-[var(--muted-foreground)]">Protein (g)</span><input name="protein_g" type="number" min="20" max="400" value="${g.protein_g}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" /></label>
+              <label class="block"><span class="text-[var(--muted-foreground)]">Carbs (g)</span><input name="carbs_g" type="number" min="0" max="700" value="${g.carbs_g}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" /></label>
+              <label class="block"><span class="text-[var(--muted-foreground)]">Fat (g)</span><input name="fat_g" type="number" min="10" max="250" value="${g.fat_g}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" /></label>
+              <label class="block"><span class="text-[var(--muted-foreground)]">Fiber (g)</span><input name="fiber_g" type="number" min="5" max="100" value="${g.fiber_g}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" /></label>
+              <label class="block"><span class="text-[var(--muted-foreground)]">Water (oz)</span><input name="water_oz" type="number" min="16" max="256" value="${g.water_oz}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" /></label>
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">Save Nutrition Goals</button>
+          </form>
+
+          <!-- Wegovy Pill Settings -->
+          <form id="pillSettingsForm" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+            <h2 class="text-sm font-semibold">Wegovy Pill Preferences</h2>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Current Dose</span>
+                <select name="activeDose" class="w-full mt-1 px-3 py-2 rounded-xl text-sm">
+                  ${DOSES.map(d => `<option value="${d}" ${s.activeDose === d ? 'selected' : ''}>${d}</option>`).join('')}
+                </select>
+              </label>
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Preferred Morning Time</span>
+                <input name="preferredTime" type="time" value="${esc(s.preferredTime)}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" />
+              </label>
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Dose Start Date</span>
+                <input name="doseStartDate" type="date" value="${esc(s.doseStartDate)}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" />
+              </label>
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Wait Timer (minutes)</span>
+                <input name="waitMinutes" type="number" min="15" max="90" value="${s.waitMinutes}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm tabular" />
+              </label>
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Weight Unit</span>
+                <select name="weightUnit" class="w-full mt-1 px-3 py-2 rounded-xl text-sm">
+                  <option value="lbs" ${s.weightUnit === 'lbs' ? 'selected' : ''}>lbs</option>
+                  <option value="kg" ${s.weightUnit === 'kg' ? 'selected' : ''}>kg</option>
+                </select>
+              </label>
+            </div>
+            <label class="flex items-center gap-2 text-[var(--muted-foreground)] pt-1 cursor-pointer">
+              <input name="saveThumbnails" type="checkbox" ${s.saveThumbnails ? 'checked' : ''} class="accent-[var(--primary)]" />
+              <span>Store compressed meal photo thumbnails in browser</span>
+            </label>
+            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">Save Pill Settings</button>
+          </form>
+
+          <!-- AI Vision API Settings -->
+          <form id="aiSettingsForm" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold inline-flex items-center gap-1.5">${icon('sparkles', 15)} Live Meal Photo AI (Optional)</h2>
+              <span class="text-xs px-2 py-0.5 rounded-full ${s.aiProvider !== 'none' && s.apiKey ? 'tint-success' : 'tint-muted'}">${s.aiProvider !== 'none' && s.apiKey ? 'Connected' : 'Off'}</span>
+            </div>
+            <p class="text-[var(--muted-foreground)]">To automatically identify food items and macros from any meal photo you take, connect your own Gemini or OpenAI API key. It stays strictly in your browser's local storage and is sent only directly to Google or OpenAI when you press Analyze.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Vision Provider</span>
+                <select id="aiProviderSel" name="aiProvider" class="w-full mt-1 px-3 py-2 rounded-xl text-sm">
+                  <option value="none" ${s.aiProvider === 'none' ? 'selected' : ''}>None (manual / demo mode)</option>
+                  <option value="gemini" ${s.aiProvider === 'gemini' ? 'selected' : ''}>Google Gemini Vision</option>
+                  <option value="openai" ${s.aiProvider === 'openai' ? 'selected' : ''}>OpenAI Vision</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="text-[var(--muted-foreground)]">Model (optional override)</span>
+                <input name="modelName" type="text" value="${esc(s.modelName)}" placeholder="${defModel || 'default'}" class="w-full mt-1 px-3 py-2 rounded-xl text-sm" />
+              </label>
+            </div>
+            <label class="block">
+              <span class="text-[var(--muted-foreground)]">API Key</span>
+              <input id="apiKeyInput" name="apiKey" type="password" autocomplete="off" value="${esc(s.apiKey)}" placeholder="Paste your API key..." class="w-full mt-1 px-3 py-2 rounded-xl text-sm font-mono" />
+            </label>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">Save AI Settings</button>
+              <button id="toggleKeyVisBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium tint-muted cursor-pointer">Show Key</button>
+            </div>
+          </form>
+
+          <!-- Data Management -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+            <h2 class="text-sm font-semibold">Backup, Export &amp; Reset</h2>
+            <p class="text-[var(--muted-foreground)]">All data stays private inside this browser on your device. Export a CSV anytime to share with your doctor or dietitian.</p>
+            <div class="flex flex-wrap gap-2">
+              <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-medium tint-primary cursor-pointer">${icon('download', 14)} Export Meals &amp; Pills CSV</button>
+              <button id="exportJsonBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-medium tint-muted cursor-pointer">${icon('download', 14)} Export JSON Backup</button>
+              <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-medium tint-muted cursor-pointer">
+                ${icon('upload', 14)} Import JSON
+                <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+              </label>
+            </div>
+            <div class="pt-3 border-t border-[var(--card-border)] flex flex-wrap gap-2">
+              <button id="reloadSampleBtn" type="button" class="px-3 py-2 rounded-xl font-medium tint-muted cursor-pointer">Load Sample Data</button>
+              <button id="clearAllDataBtn" type="button" class="px-3 py-2 rounded-xl font-medium tint-error cursor-pointer">Clear All Data</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- Modal for Editing Any Day's Wegovy Pill ----
+    function openPillEditModal(dk) {
+      const existing = state.pills[dk] || {
+        status: 'taken',
+        dose: state.settings.activeDose,
+        time: state.settings.preferredTime || timeStrNow(),
+        emptyStomach: true,
+        waterOk: true,
+        swallowedWhole: true,
+        waited30: true,
+        note: ''
+      };
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-semibold">Wegovy Pill · ${esc(formatDateLabel(dk))}</h3>
+          <button id="mCloseX" type="button" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer text-sm px-2 py-1">✕</button>
+        </div>
+        <form id="pillModalForm" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="block">
+              <span class="text-[var(--muted-foreground)] font-medium">Status</span>
+              <select name="status" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm">
+                <option value="taken" ${existing.status === 'taken' ? 'selected' : ''}>Taken</option>
+                <option value="skipped" ${existing.status === 'skipped' ? 'selected' : ''}>Skipped</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-[var(--muted-foreground)] font-medium">Dose</span>
+              <select name="dose" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm">
+                ${DOSES.map(d => `<option value="${d}" ${existing.dose === d ? 'selected' : ''}>${d}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <label class="block">
+            <span class="text-[var(--muted-foreground)] font-medium">Time Taken</span>
+            <input name="time" type="time" value="${esc(existing.time || timeStrNow())}" class="w-full mt-1 px-2.5 py-2 rounded-xl text-sm tabular" />
+          </label>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            ${[
+              { k: 'emptyStomach', l: 'Empty stomach' },
+              { k: 'waterOk', l: '≤ 4 oz plain water' },
+              { k: 'swallowedWhole', l: 'Swallowed whole' },
+              { k: 'waited30', l: `Waited ${state.settings.waitMinutes} min` }
+            ].map(c => `
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input name="${c.k}" type="checkbox" ${existing[c.k] ? 'checked' : ''} class="accent-[var(--primary)]" />
+                <span>${c.l}</span>
+              </label>
+            `).join('')}
+          </div>
+          <label class="block">
+            <span class="text-[var(--muted-foreground)] font-medium">Notes</span>
+            <textarea name="note" rows="2" placeholder="Optional note (side effects, timing, travel)..." class="w-full mt-1 px-3 py-2 rounded-xl text-sm">${esc(existing.note || '')}</textarea>
+          </label>
+          <div class="flex items-center justify-between pt-2">
+            ${state.pills[dk] ? `<button id="mDeletePill" type="button" class="px-3 py-2 rounded-xl tint-error font-medium cursor-pointer">Remove Entry</button>` : `<span></span>`}
+            <div class="flex gap-2">
+              <button id="mCancel" type="button" class="px-3 py-2 rounded-xl tint-muted font-medium cursor-pointer">Cancel</button>
+              <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">Save</button>
+            </div>
+          </div>
+        </form>
+      `, (root) => {
+        root.querySelector('#mCloseX').addEventListener('click', closeModal);
+        root.querySelector('#mCancel').addEventListener('click', closeModal);
+        const del = root.querySelector('#mDeletePill');
+        if (del) del.addEventListener('click', () => {
+          delete state.pills[dk];
+          saveState();
+          closeModal();
+          showToast('Pill record removed.');
+          render();
+        });
+        root.querySelector('#pillModalForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const status = fd.get('status');
+          const time = fd.get('time') || timeStrNow();
+          const prev = state.pills[dk];
+          state.pills[dk] = {
+            status,
+            dose: fd.get('dose'),
+            time: status === 'taken' ? time : '',
+            takenAtIso: (status === 'taken' && dk === dateKey() && prev && prev.time === time && prev.takenAtIso)
+              ? prev.takenAtIso
+              : (status === 'taken' && dk === dateKey() ? isoFromTodayTime(time) : null),
+            emptyStomach: fd.get('emptyStomach') === 'on',
+            waterOk: fd.get('waterOk') === 'on',
+            swallowedWhole: fd.get('swallowedWhole') === 'on',
+            waited30: fd.get('waited30') === 'on',
+            note: String(fd.get('note') || '').trim()
+          };
+          saveState();
+          closeModal();
+          showToast(`Pill record saved for ${dk}.`);
+          render();
+        });
+      });
+    }
+
+    function isoFromTodayTime(hhmm) {
+      const [h, m] = (hhmm || timeStrNow()).split(':').map(Number);
+      const d = new Date();
+      d.setHours(h || 0, m || 0, 0, 0);
+      return d.toISOString();
+    }
+
+    // ---- Main Render & Event Wiring ----
+    function render() {
+      renderNav();
+      const root = document.getElementById('viewRoot');
+      if (ui.tab === 'today') root.innerHTML = renderToday();
+      else if (ui.tab === 'scan') root.innerHTML = renderScan();
+      else if (ui.tab === 'pill') root.innerHTML = renderPillView();
+      else if (ui.tab === 'trends') root.innerHTML = renderTrends();
+      else if (ui.tab === 'settings') root.innerHTML = renderSettings();
+      wireViewEvents();
+    }
+
+    function logPillTakenNow(dk) {
+      const nowTime = timeStrNow();
+      state.pills[dk] = {
+        status: 'taken',
+        dose: state.settings.activeDose,
+        time: nowTime,
+        takenAtIso: dk === dateKey() ? new Date().toISOString() : null,
+        emptyStomach: true,
+        waterOk: true,
+        swallowedWhole: true,
+        waited30: false,
+        note: ''
+      };
+      saveState();
+      showToast(dk === dateKey()
+        ? `Wegovy ${state.settings.activeDose} logged! ${state.settings.waitMinutes}-min countdown started.`
+        : `Wegovy ${state.settings.activeDose} logged for ${dk}.`);
+      render();
+    }
+
+    function wireViewEvents() {
+      const root = document.getElementById('viewRoot');
+
+      if (ui.tab === 'today') {
+        root.querySelector('#prevDayBtn')?.addEventListener('click', () => { ui.selectedDate = addDays(ui.selectedDate, -1); ui.expandedMealId = null; render(); });
+        root.querySelector('#nextDayBtn')?.addEventListener('click', () => { ui.selectedDate = addDays(ui.selectedDate, 1); ui.expandedMealId = null; render(); });
+        root.querySelector('#jumpTodayBtn')?.addEventListener('click', () => { ui.selectedDate = dateKey(); ui.expandedMealId = null; render(); });
+        root.querySelector('#logPillNowBtn')?.addEventListener('click', () => logPillTakenNow(ui.selectedDate));
+        root.querySelector('#skipPillBtn')?.addEventListener('click', () => {
+          state.pills[ui.selectedDate] = { status: 'skipped', dose: state.settings.activeDose, time: '', emptyStomach: false, waterOk: false, swallowedWhole: false, waited30: false, note: 'Skipped today — resume tomorrow morning (do not double dose).' };
+          saveState();
+          showToast('Marked as skipped. Resume single dose tomorrow.', 'warning');
+          render();
+        });
+        root.querySelector('#editPillBtn')?.addEventListener('click', () => openPillEditModal(ui.selectedDate));
+        root.querySelector('#undoPillBtn')?.addEventListener('click', () => openPillEditModal(ui.selectedDate));
+        root.querySelector('#todayScanBtn')?.addEventListener('click', () => { ui.tab = 'scan'; ui.scanMode = 'photo'; render(); });
+
+        root.querySelectorAll('[data-add-meal-type]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            ui.draftMealType = btn.dataset.addMealType;
+            ui.draftTime = timeStrNow();
+            ui.tab = 'scan';
+            ui.scanMode = 'search';
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-water]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const delta = Number(btn.dataset.water);
+            const cur = Number(state.water[ui.selectedDate]) || 0;
+            state.water[ui.selectedDate] = Math.max(0, cur + delta);
+            saveState();
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-appetite]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const ci = state.checkins[ui.selectedDate] || { appetite: 'Balanced', symptoms: ['None'], note: '' };
+            ci.appetite = btn.dataset.appetite;
+            state.checkins[ui.selectedDate] = ci;
+            saveState();
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-symptom]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const sym = btn.dataset.symptom;
+            const ci = state.checkins[ui.selectedDate] || { appetite: 'Balanced', symptoms: ['None'], note: '' };
+            let list = Array.isArray(ci.symptoms) ? [...ci.symptoms] : [];
+            if (sym === 'None') list = ['None'];
+            else {
+              list = list.filter(x => x !== 'None');
+              if (list.includes(sym)) list = list.filter(x => x !== sym);
+              else list.push(sym);
+              if (list.length === 0) list = ['None'];
+            }
+            ci.symptoms = list;
+            state.checkins[ui.selectedDate] = ci;
+            saveState();
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-toggle-meal]').forEach(el => {
+          el.addEventListener('click', () => {
+            const id = el.dataset.toggleMeal;
+            ui.expandedMealId = ui.expandedMealId === id ? null : id;
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-delete-meal]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.deleteMeal;
+            openConfirmModal('Delete meal?', 'Remove this meal entry from your log?', 'Delete', () => {
+              state.meals = state.meals.filter(m => m.id !== id);
+              ui.expandedMealId = null;
+              saveState();
+              showToast('Meal deleted.');
+              render();
+            }, true);
+          });
+        });
+
+        root.querySelectorAll('[data-duplicate-meal]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const orig = state.meals.find(m => m.id === btn.dataset.duplicateMeal);
+            if (!orig) return;
+            state.meals.push(createMealRecord({
+              date: dateKey(),
+              mealType: orig.mealType,
+              time: timeStrNow(),
+              name: orig.name,
+              source: orig.source,
+              photoUrl: orig.photoUrl,
+              items: JSON.parse(JSON.stringify(orig.items))
+            }));
+            ui.selectedDate = dateKey();
+            saveState();
+            showToast(`Added "${orig.name}" to Today!`);
+            render();
+          });
+        });
+      }
+
+      if (ui.tab === 'scan') {
+        root.querySelectorAll('[data-scan-mode]').forEach(btn => {
+          btn.addEventListener('click', () => { ui.scanMode = btn.dataset.scanMode; render(); });
+        });
+        root.querySelector('#goSettingsForAi')?.addEventListener('click', () => { ui.tab = 'settings'; render(); });
+
+        const handleFile = async (file) => {
+          if (!file || !file.type.startsWith('image/')) { showToast('Please choose an image file.', 'warning'); return; }
+          try {
+            const { dataUrl, mime } = await compressImageFile(file);
+            ui.scanPhotoUrl = dataUrl;
+            ui.scanPhotoMime = mime;
+            ui.scanError = '';
+            render();
+            if (state.settings.aiProvider !== 'none' && state.settings.apiKey.trim()) {
+              analyzePhotoWithAI();
+            }
+          } catch (err) {
+            showToast(err.message || 'Could not load image.', 'error');
+          }
+        };
+
+        root.querySelector('#cameraInput')?.addEventListener('change', e => handleFile(e.target.files?.[0]));
+        root.querySelector('#uploadInput')?.addEventListener('change', e => handleFile(e.target.files?.[0]));
+
+        const dz = root.querySelector('#photoDropzone');
+        if (dz) {
+          ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drop-active'); }));
+          ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drop-active'); }));
+          dz.addEventListener('drop', e => handleFile(e.dataTransfer?.files?.[0]));
+        }
+
+        root.querySelector('#clearPhotoBtn')?.addEventListener('click', () => {
+          ui.scanPhotoUrl = ''; ui.scanError = ''; render();
+        });
+        root.querySelector('#analyzePhotoBtn')?.addEventListener('click', () => {
+          const hasAi = state.settings.aiProvider !== 'none' && state.settings.apiKey.trim();
+          const matchSample = SAMPLE_MEALS.find(s => sampleSvgDataUrl(s) === ui.scanPhotoUrl);
+          if (matchSample) {
+            applySampleMeal(matchSample);
+            showToast('Sample meal nutrition loaded.');
+            render();
+          } else if (hasAi) {
+            analyzePhotoWithAI();
+          } else {
+            ui.scanMode = 'search';
+            showToast('Connect an AI key in Settings for auto-detection, or add items from the database.', 'warning');
+            render();
+          }
+        });
+
+        root.querySelectorAll('[data-sample-meal]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const s = SAMPLE_MEALS.find(x => x.id === btn.dataset.sampleMeal);
+            if (!s) return;
+            applySampleMeal(s);
+            showToast(`Loaded sample: ${s.label}`);
+            render();
+          });
+        });
+
+        const searchEl = root.querySelector('#foodSearchInput');
+        if (searchEl) {
+          searchEl.addEventListener('input', (e) => {
+            ui.scanSearch = e.target.value;
+            const pos = e.target.selectionStart;
+            render();
+            const again = document.getElementById('foodSearchInput');
+            if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+          });
+        }
+
+        root.querySelectorAll('[data-add-db]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const f = FOOD_DB.find(x => x.id === btn.dataset.addDb);
+            if (!f) return;
+            ui.draftItems.push({ name: f.name, portion: f.portion, multiplier: 1, base: pickMacros(f) });
+            if (!ui.draftMealName) ui.draftMealName = f.name;
+            if (ui.draftSource !== 'ai') ui.draftSource = 'db';
+            showToast(`Added ${f.name}`);
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-recent-meal]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const orig = state.meals.find(m => m.id === btn.dataset.recentMeal);
+            if (!orig) return;
+            ui.draftMealName = orig.name;
+            ui.draftMealType = orig.mealType;
+            ui.draftItems = JSON.parse(JSON.stringify(orig.items));
+            ui.draftSource = 'db';
+            showToast(`Loaded "${orig.name}"`);
+            render();
+          });
+        });
+
+        root.querySelector('#customItemForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const name = String(fd.get('name') || '').trim();
+          if (!name) return;
+          const item = {
+            name,
+            portion: String(fd.get('portion') || '1 serving').trim(),
+            multiplier: 1,
+            base: {
+              calories: Number(fd.get('calories')) || 0,
+              protein_g: Number(fd.get('protein_g')) || 0,
+              carbs_g: Number(fd.get('carbs_g')) || 0,
+              fat_g: Number(fd.get('fat_g')) || 0,
+              fiber_g: Number(fd.get('fiber_g')) || 0,
+              sugar_g: Number(fd.get('sugar_g')) || 0,
+              sodium_mg: Number(fd.get('sodium_mg')) || 0,
+              sat_fat_g: Number(fd.get('sat_fat_g')) || 0,
+              cholesterol_mg: 0,
+              potassium_mg: 0
+            }
+          };
+          ui.draftItems.push(item);
+          if (!ui.draftMealName) ui.draftMealName = name;
+          if (ui.draftSource !== 'ai') ui.draftSource = 'manual';
+          e.target.reset();
+          showToast(`Added "${name}" to draft.`);
+          render();
+        });
+
+        root.querySelector('#draftNameInput')?.addEventListener('input', e => { ui.draftMealName = e.target.value; });
+        root.querySelector('#draftTypeSelect')?.addEventListener('change', e => { ui.draftMealType = e.target.value; });
+        root.querySelector('#draftTimeInput')?.addEventListener('change', e => { ui.draftTime = e.target.value; });
+        root.querySelector('#attachPhotoChk')?.addEventListener('change', e => { ui.draftAttachPhoto = e.target.checked; });
+
+        root.querySelectorAll('[data-mult-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.multIdx);
+            const val = Number(btn.dataset.multVal);
+            if (ui.draftItems[idx]) ui.draftItems[idx].multiplier = val;
+            render();
+          });
+        });
+
+        root.querySelectorAll('[data-remove-draft]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            ui.draftItems.splice(Number(btn.dataset.removeDraft), 1);
+            render();
+          });
+        });
+
+        root.querySelector('#clearDraftBtn')?.addEventListener('click', () => {
+          ui.draftItems = []; ui.draftMealName = ''; ui.draftTip = ''; ui.draftConfidence = ''; render();
+        });
+
+        root.querySelector('#saveMealDraftBtn')?.addEventListener('click', () => {
+          if (ui.draftItems.length === 0) return;
+          const record = createMealRecord({
+            date: ui.selectedDate,
+            mealType: ui.draftMealType,
+            time: ui.draftTime || timeStrNow(),
+            name: ui.draftMealName.trim() || ui.draftItems[0].name,
+            source: ui.draftSource,
+            photoUrl: (state.settings.saveThumbnails && ui.draftAttachPhoto) ? ui.scanPhotoUrl : '',
+            notes: ui.draftTip,
+            items: JSON.parse(JSON.stringify(ui.draftItems))
+          });
+          state.meals.push(record);
+          saveState();
+          // Reset draft
+          ui.draftItems = []; ui.draftMealName = ''; ui.draftTip = ''; ui.draftConfidence = ''; ui.scanPhotoUrl = ''; ui.scanError = '';
+          ui.tab = 'today';
+          showToast(`Saved "${record.name}" (${round0(record.totals.calories)} kcal)!`);
+          render();
+        });
+      }
+
+      if (ui.tab === 'pill') {
+        const today = dateKey();
+        root.querySelector('#logPillNowBtn')?.addEventListener('click', () => logPillTakenNow(today));
+        root.querySelector('#skipPillBtn')?.addEventListener('click', () => {
+          state.pills[today] = { status: 'skipped', dose: state.settings.activeDose, time: '', emptyStomach: false, waterOk: false, swallowedWhole: false, waited30: false, note: 'Skipped today — resume single dose tomorrow.' };
+          saveState(); render();
+        });
+        root.querySelector('#editPillBtn')?.addEventListener('click', () => openPillEditModal(today));
+        root.querySelector('#undoPillBtn')?.addEventListener('click', () => openPillEditModal(today));
+        root.querySelector('#calPrevBtn')?.addEventListener('click', () => { ui.calMonthOffset--; render(); });
+        root.querySelector('#calNextBtn')?.addEventListener('click', () => { ui.calMonthOffset++; render(); });
+
+        root.querySelectorAll('[data-cal-day]').forEach(btn => {
+          btn.addEventListener('click', () => openPillEditModal(btn.dataset.calDay));
+        });
+
+        root.querySelectorAll('[data-pill-check]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = btn.dataset.pillCheck;
+            if (!state.pills[today]) {
+              showToast('Log your pill first to check off morning steps.', 'warning');
+              return;
+            }
+            state.pills[today][key] = !state.pills[today][key];
+            saveState(); render();
+          });
+        });
+
+        root.querySelectorAll('[data-set-dose]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const newDose = btn.dataset.setDose;
+            if (newDose === state.settings.activeDose) return;
+            openConfirmModal('Change active Wegovy dose?', `Switch your active tracking dose from ${state.settings.activeDose} to ${newDose}? Only change doses as directed by your prescriber.`, 'Switch Dose', () => {
+              state.settings.activeDose = newDose;
+              state.settings.doseStartDate = dateKey();
+              saveState();
+              showToast(`Active dose updated to ${newDose}.`);
+              render();
+            });
+          });
+        });
+      }
+
+      if (ui.tab === 'trends') {
+        root.querySelectorAll('[data-range]').forEach(btn => {
+          btn.addEventListener('click', () => { ui.trendsRange = Number(btn.dataset.range); render(); });
+        });
+        root.querySelector('#weightForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const val = parseFloat(root.querySelector('#weightValInput').value);
+          if (!isFinite(val)) return;
+          const dk = dateKey();
+          state.weights = state.weights.filter(w => w.date !== dk);
+          state.weights.push({ date: dk, weight: round1(val) });
+          saveState();
+          showToast(`Logged ${round1(val)} ${state.settings.weightUnit} for today.`);
+          render();
+        });
+      }
+
+      if (ui.tab === 'settings') {
+        root.querySelector('#goalsForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.goals = {
+            calories: Number(fd.get('calories')) || 1650,
+            protein_g: Number(fd.get('protein_g')) || 115,
+            carbs_g: Number(fd.get('carbs_g')) || 150,
+            fat_g: Number(fd.get('fat_g')) || 55,
+            fiber_g: Number(fd.get('fiber_g')) || 28,
+            water_oz: Number(fd.get('water_oz')) || 64
+          };
+          saveState();
+          showToast('Nutrition goals saved.');
+          render();
+        });
+
+        root.querySelector('#pillSettingsForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.settings.activeDose = fd.get('activeDose');
+          state.settings.preferredTime = fd.get('preferredTime') || '07:15';
+          state.settings.doseStartDate = fd.get('doseStartDate') || dateKey();
+          state.settings.waitMinutes = Math.max(15, Math.min(90, Number(fd.get('waitMinutes')) || 30));
+          state.settings.weightUnit = fd.get('weightUnit') || 'lbs';
+          state.settings.saveThumbnails = fd.get('saveThumbnails') === 'on';
+          saveState();
+          showToast('Pill preferences saved.');
+          render();
+        });
+
+        root.querySelector('#aiSettingsForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          state.settings.aiProvider = fd.get('aiProvider');
+          state.settings.modelName = String(fd.get('modelName') || '').trim();
+          state.settings.apiKey = String(fd.get('apiKey') || '').trim();
+          saveState();
+          showToast('AI Vision settings saved locally.');
+          render();
+        });
+
+        root.querySelector('#toggleKeyVisBtn')?.addEventListener('click', (e) => {
+          const inp = root.querySelector('#apiKeyInput');
+          if (inp.type === 'password') { inp.type = 'text'; e.target.textContent = 'Hide Key'; }
+          else { inp.type = 'password'; e.target.textContent = 'Show Key'; }
+        });
+
+        root.querySelector('#exportCsvBtn')?.addEventListener('click', exportCsv);
+        root.querySelector('#exportJsonBtn')?.addEventListener('click', exportJson);
+        root.querySelector('#importJsonInput')?.addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const r = new FileReader();
+          r.onload = () => {
+            try {
+              const parsed = JSON.parse(String(r.result));
+              if (!parsed || !Array.isArray(parsed.meals)) throw new Error('Invalid backup format.');
+              state = { ...buildEmptyState(), ...parsed, isSample: false };
+              saveState();
+              showToast('Backup restored!');
+              render();
+            } catch (err) {
+              showToast(err.message || 'Import failed.', 'error');
+            }
+          };
+          r.readAsText(file);
+        });
+
+        root.querySelector('#reloadSampleBtn')?.addEventListener('click', () => {
+          openConfirmModal('Load sample data?', 'This replaces your current logs with 12 days of demo nutrition and Wegovy pill data.', 'Load Sample', () => {
+            state = buildSeedState();
+            saveState();
+            showToast('Sample data loaded.');
+            render();
+          });
+        });
+
+        root.querySelector('#clearAllDataBtn')?.addEventListener('click', () => {
+          openConfirmModal('Clear all data?', 'Permanently remove all meals, pill logs, hydration, and weight entries from this browser?', 'Clear Everything', () => {
+            state = buildEmptyState();
+            saveState();
+            showToast('All data cleared.');
+            render();
+          }, true);
+        });
+      }
+    }
+
+    // ---- Export Helpers ----
+    function downloadBlob(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function csvCell(v) {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function exportCsv() {
+      const rows = [['Date', 'Type', 'Name/Status', 'Time', 'Dose', 'Calories', 'Protein_g', 'Carbs_g', 'Fat_g', 'Fiber_g', 'Sugar_g', 'Sodium_mg', 'Notes']];
+      state.meals.forEach(m => {
+        const t = m.totals || sumItemMacros(m.items);
+        rows.push([m.date, `Meal (${m.mealType})`, m.name, m.time, '', round0(t.calories), round1(t.protein_g), round1(t.carbs_g), round1(t.fat_g), round1(t.fiber_g), round1(t.sugar_g), round0(t.sodium_mg), m.notes || '']);
+      });
+      Object.keys(state.pills).sort().forEach(dk => {
+        const p = state.pills[dk];
+        rows.push([dk, 'Wegovy Pill', p.status, p.time || '', p.dose, '', '', '', '', '', '', '', p.note || '']);
+      });
+      downloadBlob(rows.map(r => r.map(csvCell).join(',')).join('\n'), `steady_log_${dateKey()}.csv`, 'text/csv');
+      showToast('CSV exported.');
+    }
+
+    function exportJson() {
+      const copy = { ...state, settings: { ...state.settings, apiKey: '' } }; // never leak API key into backup file
+      downloadBlob(JSON.stringify(copy, null, 2), `steady_backup_${dateKey()}.json`, 'application/json');
+      showToast('JSON backup exported (API key excluded).');
+    }
+
+    // ---- Top-level static bindings & live 1-second timer tick ----
+    document.getElementById('quickScanBtn').addEventListener('click', () => {
+      ui.tab = 'scan';
+      ui.scanMode = 'photo';
+      render();
+    });
+    document.getElementById('dismissSampleBtn').addEventListener('click', () => {
+      state.bannerDismissed = true;
+      saveState();
+      renderNav();
+    });
+    document.getElementById('clearSampleBtn').addEventListener('click', () => {
+      openConfirmModal('Start with a blank slate?', 'This removes the sample logs so you can begin tracking your real meals and Wegovy pills.', 'Start Fresh', () => {
+        state = buildEmptyState();
+        saveState();
+        showToast('Ready for your first log!');
+        render();
+      });
+    });
+
+    setInterval(() => {
+      const timerEl = document.getElementById('liveTimer');
+      if (!timerEl) return;
+      const rem = waitRemainingMs(dateKey());
+      if (rem <= 0) {
+        showToast(`${state.settings.waitMinutes}-minute wait complete — you're clear to eat & drink!`, 'success');
+        render();
+        return;
+      }
+      timerEl.textContent = fmtCountdown(rem);
+      const bar = document.getElementById('liveTimerBar');
+      if (bar) {
+        const waitMs = (Number(state.settings.waitMinutes) || 30) * 60 * 1000;
+        bar.style.width = `${Math.min(100, (1 - rem / waitMs) * 100)}%`;
+      }
+    }, 1000);
+
+    // Initial render
+    render();
+  })();
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
